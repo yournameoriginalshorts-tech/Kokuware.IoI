@@ -5418,3 +5418,4 @@ end, function(e)
     warn("[Kokuware RoTool] "..tostring(e))
     pcall(notify, "Kokuware RoTool error: "..tostring(e):sub(1,80), 7)
 end)
+delete everythign after line 4840
