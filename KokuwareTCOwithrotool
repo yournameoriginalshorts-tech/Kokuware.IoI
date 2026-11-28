@@ -4839,60 +4839,119 @@ task.spawn(function()
     pcall(K.MemSave.on)
 end)
 -- =====================================================================
--- !rotool <word>    -> bots build the word using RotateTool logic
--- !rotool           -> bots get 7 Daggers of Shattered Dimensions
--- !rotoolstop       -> stop active build
--- !rocolor RRGGBB   -> hex color (default FFFFFF)
--- !rosize 1-4       -> stroke thickness (default 2)
+-- !rotool  -  chat-based word builder + dagger getter (FIXED)
+--   !rotool <word>          -> every bot builds <word> with the rotation tool
+--   !rotool  / !rogear      -> every bot gets 7 Daggers of Shattered Dimensions
+--   !rocolor <RRGGBB>       -> set the word color (hex, default FFFFFF)
+--   !rosize  <1-4>          -> set stroke thickness in studs (default 2)
+--   !rostop                 -> stop any running word build
+--   !rostatus               -> bot says what tools / daggers it has (debug)
 -- =====================================================================
 xpcall(function()
     local myRun = _G.KokuwareRunId
-    local LP    = Players.LocalPlayer
-    local RS    = game:GetService("RunService")
 
-    local roColor     = Color3.new(1,1,1)
+    -- ---- services (defined here so this block never depends on outer locals) ----
+    local Players         = game:GetService("Players")
+    local RunService      = game:GetService("RunService")
+    local TextChatService = game:GetService("TextChatService")
+    local LP              = Players.LocalPlayer
+
+    -- extra names allowed to control the bots (lowercase). Edit if needed.
+    local OWNERS = {"ronaldoisthegoat2023", "kokushibo"}
+
+    -- ---- shared state ----
+    local roColor     = Color3.new(1, 1, 1)
     local roSize      = 2
     local roBusy      = false
     local roStop      = false
     local gettingGear = false
+    local kitWaiting  = false
+    local KIT_WAIT    = 12     -- seconds to wait after ";Bkit me" before building
 
+    -- ---- safe wrappers around Kokuware functions (fallbacks if missing) ----
+    local function log(msg)
+        print("[RoTool] " .. tostring(msg))
+        if type(addLogEntry) == "function" then pcall(addLogEntry, "[RoTool] " .. tostring(msg)) end
+    end
+
+    local function say(msg)
+        msg = tostring(msg)
+        if type(sendRaw) == "function" then
+            local ok = pcall(sendRaw, msg)
+            if ok then return end
+        end
+        pcall(function()
+            if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+                local chans = TextChatService:FindFirstChild("TextChannels")
+                local gen = chans and chans:FindFirstChild("RBXGeneral")
+                if gen then gen:SendAsync(msg) end
+            else
+                game:GetService("ReplicatedStorage").DefaultChatSystemChatEvents.SayMessageRequest:FireServer(msg, "All")
+            end
+        end)
+    end
+
+    local function isStale()
+        if _G.KokuwareUnloaded then return true end
+        if myRun ~= nil and _G.KokuwareRunId ~= myRun then return true end
+        return false
+    end
+
+    local function isAllowed(plr)
+        if plr == LP then return true end
+        local ok, res = pcall(function() return K and K.Access and K.Access.isPermOwner(plr) end)
+        if ok and res then return true end
+        local ok2, owner = pcall(function() return getActiveUsername and getActiveUsername() end)
+        if ok2 and owner and plr.Name:lower() == tostring(owner):lower() then return true end
+        local n = plr.Name:lower()
+        for _, o in ipairs(OWNERS) do if n == o then return true end end
+        return false
+    end
+
+    -- ---- FONT ----
     local FONT = {
-        A={{0,0,1.5,5},{1.5,5,3,0},{0.75,2,2.25,2}},
-        B={{0,0,0,5},{0,5,3,5},{0,2.5,3,2.5},{0,0,3,0},{3,0,3,2.5},{3,2.5,3,5}},
-        C={{0,0,0,5},{0,5,3,5},{0,0,3,0}},
-        D={{0,0,0,5},{0,5,2,5},{0,0,2,0},{2,5,3,3.5},{2,0,3,1.5},{3,1.5,3,3.5}},
-        E={{0,0,0,5},{0,5,3,5},{0,2.5,2,2.5},{0,0,3,0}},
-        F={{0,0,0,5},{0,5,3,5},{0,2.5,2,2.5}},
-        G={{0,0,0,5},{0,5,3,5},{0,0,3,0},{3,0,3,2.5},{1.5,2.5,3,2.5}},
-        H={{0,0,0,5},{3,0,3,5},{0,2.5,3,2.5}},
-        I={{0,5,3,5},{0,0,3,0},{1.5,0,1.5,5}},
-        J={{3,0,3,5},{0,0,3,0},{0,0,0,1.5}},
-        K={{0,0,0,5},{0,2.5,3,5},{0,2.5,3,0}},
-        L={{0,0,0,5},{0,0,3,0}},
-        M={{0,0,0,5},{3,0,3,5},{0,5,1.5,2.5},{1.5,2.5,3,5}},
-        N={{0,0,0,5},{3,0,3,5},{0,5,3,0}},
-        O={{0,0,0,5},{3,0,3,5},{0,5,3,5},{0,0,3,0}},
-        P={{0,0,0,5},{0,5,3,5},{0,2.5,3,2.5},{3,2.5,3,5}},
-        Q={{0,0,0,5},{3,0,3,5},{0,5,3,5},{0,0,3,0},{1.5,1.5,3,0}},
-        R={{0,0,0,5},{0,5,3,5},{0,2.5,3,2.5},{3,2.5,3,5},{1,2.5,3,0}},
-        S={{0,5,3,5},{0,2.5,3,2.5},{0,0,3,0},{0,2.5,0,5},{3,0,3,2.5}},
-        T={{0,5,3,5},{1.5,0,1.5,5}},
-        U={{0,0,0,5},{3,0,3,5},{0,0,3,0}},
-        V={{0,5,1.5,0},{1.5,0,3,5}},
-        W={{0,5,0.75,0},{0.75,0,1.5,3},{1.5,3,2.25,0},{2.25,0,3,5}},
-        X={{0,0,3,5},{0,5,3,0}},
-        Y={{0,5,1.5,2.5},{3,5,1.5,2.5},{1.5,0,1.5,2.5}},
-        Z={{0,5,3,5},{0,0,3,0},{3,5,0,0}},
+        A = {{0,0,1.5,5},{1.5,5,3,0},{0.75,2,2.25,2}},
+        B = {{0,0,0,5},{0,5,3,5},{0,2.5,3,2.5},{0,0,3,0},{3,0,3,2.5},{3,2.5,3,5}},
+        C = {{0,0,0,5},{0,5,3,5},{0,0,3,0}},
+        D = {{0,0,0,5},{0,5,2,5},{0,0,2,0},{2,5,3,3.5},{2,0,3,1.5},{3,1.5,3,3.5}},
+        E = {{0,0,0,5},{0,5,3,5},{0,2.5,2,2.5},{0,0,3,0}},
+        F = {{0,0,0,5},{0,5,3,5},{0,2.5,2,2.5}},
+        G = {{0,0,0,5},{0,5,3,5},{0,0,3,0},{3,0,3,2.5},{1.5,2.5,3,2.5}},
+        H = {{0,0,0,5},{3,0,3,5},{0,2.5,3,2.5}},
+        I = {{0,5,3,5},{0,0,3,0},{1.5,0,1.5,5}},
+        J = {{3,0,3,5},{0,0,3,0},{0,0,0,1.5}},
+        K = {{0,0,0,5},{0,2.5,3,5},{0,2.5,3,0}},
+        L = {{0,0,0,5},{0,0,3,0}},
+        M = {{0,0,0,5},{3,0,3,5},{0,5,1.5,2.5},{1.5,2.5,3,5}},
+        N = {{0,0,0,5},{3,0,3,5},{0,5,3,0}},
+        O = {{0,0,0,5},{3,0,3,5},{0,5,3,5},{0,0,3,0}},
+        P = {{0,0,0,5},{0,5,3,5},{0,2.5,3,2.5},{3,2.5,3,5}},
+        Q = {{0,0,0,5},{3,0,3,5},{0,5,3,5},{0,0,3,0},{1.5,1.5,3,0}},
+        R = {{0,0,0,5},{0,5,3,5},{0,2.5,3,2.5},{3,2.5,3,5},{1,2.5,3,0}},
+        S = {{0,5,3,5},{0,2.5,3,2.5},{0,0,3,0},{0,2.5,0,5},{3,0,3,2.5}},
+        T = {{0,5,3,5},{1.5,0,1.5,5}},
+        U = {{0,0,0,5},{3,0,3,5},{0,0,3,0}},
+        V = {{0,5,1.5,0},{1.5,0,3,5}},
+        W = {{0,5,0.75,0},{0.75,0,1.5,3},{1.5,3,2.25,0},{2.25,0,3,5}},
+        X = {{0,0,3,5},{0,5,3,0}},
+        Y = {{0,5,1.5,2.5},{3,5,1.5,2.5},{1.5,0,1.5,2.5}},
+        Z = {{0,5,3,5},{0,0,3,0},{3,5,0,0}},
     }
-    local ADVANCE = 7  -- letter width (4) + 3 stud gap
+    local ADVANCE = 5
+
+    -- ---- helpers that mirror the RotateTool's internals ----
+    local function getHrp()
+        local c = LP.Character
+        return c and c:FindFirstChild("HumanoidRootPart")
+    end
 
     local function rtToolEvent(name)
         for _, loc in ipairs({LP.Character, LP:FindFirstChild("Backpack")}) do
             if loc then
                 for _, item in ipairs(loc:GetChildren()) do
                     if item:IsA("Tool") and item.Name == name then
-                        local scr = item:FindFirstChild("Script",true)
-                        local ev  = (scr and scr:FindFirstChild("Event")) or item:FindFirstChild("Event",true)
+                        local scr = item:FindFirstChild("Script", true)
+                        local ev  = (scr and scr:FindFirstChild("Event")) or item:FindFirstChild("Event", true)
                         if ev then return ev, item end
                     end
                 end
@@ -4902,8 +4961,8 @@ xpcall(function()
 
     local function rtEquipKit()
         local ch = LP.Character; if not ch then return end
-        for _, n in ipairs({"Build","Paint","Shape"}) do
-            local _, item = rtToolEvent(n)
+        for _, n in ipairs({"Build", "Paint", "Shape"}) do
+            local ev, item = rtToolEvent(n)
             if item and item.Parent ~= ch then item.Parent = ch end
         end
     end
@@ -4913,95 +4972,94 @@ xpcall(function()
         return bf and bf:FindFirstChild(LP.Name)
     end
     local function rtBrickCount()
-        local pf,c = rtMyBricks(),0; if not pf then return 0 end
-        for _,b in ipairs(pf:GetChildren()) do if b:IsA("BasePart") and b.Name=="Brick" then c+=1 end end
+        local pf, c = rtMyBricks(), 0
+        if not pf then return 0 end
+        for _, b in ipairs(pf:GetChildren()) do if b:IsA("BasePart") and b.Name == "Brick" then c += 1 end end
         return c
     end
     local function rtNewestBrick()
-        local pf,n = rtMyBricks(),nil; if not pf then return nil end
-        for _,b in ipairs(pf:GetChildren()) do if b:IsA("BasePart") and b.Name=="Brick" then n=b end end
+        local pf, n = rtMyBricks(), nil
+        if not pf then return nil end
+        for _, b in ipairs(pf:GetChildren()) do if b:IsA("BasePart") and b.Name == "Brick" then n = b end end
         return n
     end
-    local function rtBrickNear(c,r)
+    local function rtBrickNear(c, r)
         local pf = rtMyBricks(); if not pf then return false end
-        for _,b in ipairs(pf:GetChildren()) do
-            if b:IsA("BasePart") and (b.Position-c).Magnitude<=r then return true end
+        for _, b in ipairs(pf:GetChildren()) do
+            if b:IsA("BasePart") and (b.Position - c).Magnitude <= r then return true end
         end
         return false
     end
 
-    local lockConn2,noclipConn2,lockTgt2,savedCF2
+    local lockConn2, noclipConn2, lockTgt2, savedCF2
     local function rtStartLock()
-        local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-        savedCF2 = hrp and hrp.CFrame
-        noclipConn2 = RS.Stepped:Connect(function()
-            local ch=LP.Character; if not ch then return end
-            for _,p in ipairs(ch:GetChildren()) do if p:IsA("BasePart") then p.CanCollide=false end end
+        local hrp = getHrp(); savedCF2 = hrp and hrp.CFrame
+        noclipConn2 = RunService.Stepped:Connect(function()
+            local ch = LP.Character; if not ch then return end
+            for _, p in ipairs(ch:GetChildren()) do if p:IsA("BasePart") then p.CanCollide = false end end
         end)
-        lockConn2 = RS.Heartbeat:Connect(function()
-            local h=LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+        lockConn2 = RunService.Heartbeat:Connect(function()
+            local h = getHrp()
             if h and lockTgt2 then
-                h.CFrame=CFrame.new(lockTgt2)
-                h.AssemblyLinearVelocity=Vector3.zero
-                h.AssemblyAngularVelocity=Vector3.zero
+                h.CFrame = CFrame.new(lockTgt2)
+                h.AssemblyLinearVelocity = Vector3.zero
+                h.AssemblyAngularVelocity = Vector3.zero
             end
         end)
     end
     local function rtStopLock()
-        if lockConn2 then lockConn2:Disconnect(); lockConn2=nil end
-        if noclipConn2 then noclipConn2:Disconnect(); noclipConn2=nil end
-        lockTgt2=nil
-        local h=LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-        if h and savedCF2 then h.CFrame=savedCF2 end
-        savedCF2=nil
+        if lockConn2   then lockConn2:Disconnect();   lockConn2 = nil end
+        if noclipConn2 then noclipConn2:Disconnect(); noclipConn2 = nil end
+        lockTgt2 = nil
+        local h = getHrp()
+        if h and savedCF2 then h.CFrame = savedCF2 end
+        savedCF2 = nil
     end
 
-    local function rtGetHrpPos()
-        local h=LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-        return h and h.Position or Vector3.zero
-    end
-
-    local function rtPaintBrick(brick,color)
-        local ev=rtToolEvent("Paint"); if not ev then return end
-        for _=1,3 do
+    local function rtPaintBrick(brick, color)
+        local ev = rtToolEvent("Paint"); if not ev then return end
+        local hrpPos = getHrp() and getHrp().Position or Vector3.zero
+        for _ = 1, 3 do
             if not brick.Parent then return end
-            local c=brick.Color
+            local c = brick.Color
             if math.abs(c.R-color.R)<0.008 and math.abs(c.G-color.G)<0.008 and math.abs(c.B-color.B)<0.008
-                and brick.Material==Enum.Material.SmoothPlastic then return end
-            pcall(function() ev:FireServer(brick,Enum.NormalId.Left,rtGetHrpPos(),"both \u{1F91D}",color,"smooth","") end)
+                and brick.Material == Enum.Material.SmoothPlastic then return end
+            pcall(function() ev:FireServer(brick, Enum.NormalId.Left, hrpPos, "both \u{1F91D}", color, "smooth", "") end)
             task.wait(0.06)
         end
     end
 
-    local function rtResizeBrick(brick,size)
-        local ev=rtToolEvent("Shape"); if not ev then return false end
-        local faces={Enum.NormalId.Right,Enum.NormalId.Top,Enum.NormalId.Back}
-        local want={size.X,size.Y,size.Z}
+    local function rtResizeBrick(brick, size)
+        local ev = rtToolEvent("Shape"); if not ev then return false end
+        local faces = {Enum.NormalId.Right, Enum.NormalId.Top, Enum.NormalId.Back}
+        local want = {size.X, size.Y, size.Z}
         local function rem()
             if not brick.Parent then return nil end
-            local s=brick.Size
-            return {want[1]-math.floor(s.X+0.5),want[2]-math.floor(s.Y+0.5),want[3]-math.floor(s.Z+0.5)}
+            local s = brick.Size
+            return {want[1]-math.floor(s.X+0.5), want[2]-math.floor(s.Y+0.5), want[3]-math.floor(s.Z+0.5)}
         end
         local function done(r) return r and r[1]<=0 and r[2]<=0 and r[3]<=0 end
-        local r=rem(); if not r then return false end
-        local pos=rtGetHrpPos()
-        for round=1,math.max(r[1],r[2],r[3]) do
-            for a=1,3 do
-                if round<=r[a] then
-                    pcall(function() ev:FireServer(brick,faces[a],pos,"increase") end)
-                    RS.Heartbeat:Wait()
+        local r = rem(); if not r then return false end
+        local pos = getHrp() and getHrp().Position or Vector3.zero
+        local fired = 0
+        for round = 1, math.max(r[1],r[2],r[3]) do
+            for a = 1,3 do
+                if round <= r[a] then
+                    pcall(function() ev:FireServer(brick, faces[a], pos, "increase") end)
+                    fired += 1
+                    if fired % 9 == 0 then RunService.Heartbeat:Wait() end
                 end
             end
             if roStop then return false end
         end
         task.wait(0.15)
-        for _=1,100 do
+        for _ = 1, 100 do
             if roStop then return false end
-            r=rem(); if not r then return false end
+            r = rem(); if not r then return false end
             if done(r) then return true end
-            for a=1,3 do
-                if r[a]>0 then
-                    pcall(function() ev:FireServer(brick,faces[a],pos,"increase") end)
+            for a = 1,3 do
+                if r[a] > 0 then
+                    pcall(function() ev:FireServer(brick, faces[a], pos, "increase") end)
                     task.wait(0.08)
                 end
             end
@@ -5009,401 +5067,474 @@ xpcall(function()
         return done(rem())
     end
 
-    local function rtPlaceBrick(minC,size,color)
-        local ev=rtToolEvent("Build"); if not ev then return nil end
-        local placePos=minC+Vector3.new(0.5,0.5,0.5)
-        lockTgt2=placePos+Vector3.new(0,12,0)
+    local function rtPlaceBrick(minC, size, color)
+        local ev = rtToolEvent("Build"); if not ev then return nil end
+        local placePos = minC + Vector3.new(0.5, 0.5, 0.5)
+        lockTgt2 = placePos + Vector3.new(0, 12, 0)
         task.wait(0.05)
-        local initial=rtBrickCount()
-        local function fire() pcall(function() ev:FireServer(workspace.Terrain,Enum.NormalId.Top,placePos,"detailed") end) end
+        local initial = rtBrickCount()
+        local function fire() pcall(function() ev:FireServer(workspace.Terrain, Enum.NormalId.Top, placePos, "detailed") end) end
         fire()
-        local attempts=0
-        while rtBrickCount()==initial and attempts<20 and not roStop do
-            task.wait(0.1); attempts+=1; fire()
+        local attempts = 0
+        while rtBrickCount() == initial and attempts < 20 and not roStop do
+            task.wait(0.1); attempts += 1; fire()
         end
-        if rtBrickCount()==initial then return nil end
-        local brick=rtNewestBrick(); if not brick then return nil end
+        if rtBrickCount() == initial then return nil end
+        local brick = rtNewestBrick(); if not brick then return nil end
         task.wait(0.03)
-        rtPaintBrick(brick,color)
-        if size~=Vector3.new(1,1,1) then rtResizeBrick(brick,size) end
+        rtPaintBrick(brick, color)
+        if size ~= Vector3.new(1,1,1) then rtResizeBrick(brick, size) end
         return brick
     end
 
-    -- dagger helpers
+    -- ---- dagger helpers (name match is flexible now) ----
+    local function isDagger(it)
+        if not it:IsA("Tool") then return false end
+        local n = it.Name:lower():gsub("[%s_%-]", "")
+        return n:find("daggerofshattered", 1, true) ~= nil
+    end
     local function rtAllDaggers()
-        local list={}
+        local list = {}
         for _, loc in ipairs({LP.Character, LP:FindFirstChild("Backpack")}) do
             if loc then
-                for _,it in ipairs(loc:GetChildren()) do
-                    if it:IsA("Tool") and it.Name=="DaggerOfShatteredDimensions" then list[#list+1]=it end
+                for _, it in ipairs(loc:GetChildren()) do
+                    if isDagger(it) then list[#list+1] = it end
                 end
             end
         end
         return list
     end
+    local function rtGearReady(GEAR)
+        local h = GEAR:FindFirstChild("Handle")
+        local pt = h and h:FindFirstChild("Particle")
+        return pt and pt:FindFirstChild("Flare")
+    end
     local function rtPickDagger()
         local first
-        for _,d in ipairs(rtAllDaggers()) do
-            first=first or d
-            local h=d:FindFirstChild("Handle")
-            local pt=h and h:FindFirstChild("Particle")
-            local fl=pt and pt:FindFirstChild("Flare")
-            if fl and fl.Enabled then return d,true end
+        for _, d in ipairs(rtAllDaggers()) do
+            first = first or d
+            local fl = rtGearReady(d)
+            if fl and fl.Enabled then return d, true end
         end
-        return first,false
+        return first, false
     end
 
-    local function rtUsePaint(block,mat)
-        local ev=rtToolEvent("Paint"); if not ev then return end
-        ev:FireServer(block,nil,rtGetHrpPos(),"material",nil,mat,"")
+    local function rtUsePaint(block, mat)
+        local ev = rtToolEvent("Paint"); if not ev then return end
+        local pos = getHrp() and getHrp().Position or Vector3.zero
+        ev:FireServer(block, nil, pos, "material", nil, mat, "")
     end
 
-    local function rtRotateBlock(part,targetCF)
-        part.CanCollide=false
-        local pw=999999
-        local bp2=Instance.new("BodyPosition")
-        bp2.MaxForce=Vector3.new(pw,pw,pw); bp2.P=pw; bp2.D=2500
-        bp2.Position=targetCF.Position; bp2.Parent=part
-        local bg=Instance.new("BodyGyro")
-        bg.MaxTorque=Vector3.new(pw,pw,pw); bg.P=pw; bg.D=6200
-        bg.CFrame=targetCF; bg.Parent=part
-        local t0=os.clock()
-        repeat task.wait() until part.ReceiveAge==0 or os.clock()-t0>5
-        part.CFrame=targetCF
-        task.delay(1,function() bp2:Destroy(); bg:Destroy() end)
+    local function rtRotateBlock(part, targetCF)
+        if part.Anchored then
+            rtUsePaint(part, "anchor")
+            local t0 = os.clock()
+            repeat task.wait() until part.Anchored == false or os.clock()-t0 > 5
+            if part.Anchored then return false end
+        end
+        part.CanCollide = false
+        local pw = 999999
+        local bp2 = Instance.new("BodyPosition"); bp2.MaxForce = Vector3.new(pw,pw,pw); bp2.P = pw; bp2.D = 2500; bp2.Position = targetCF.Position; bp2.Parent = part
+        local bg  = Instance.new("BodyGyro");     bg.MaxTorque  = Vector3.new(pw,pw,pw); bg.P = pw; bg.D = 6200; bg.CFrame = targetCF; bg.Parent = part
+        local t0 = os.clock()
+        repeat task.wait() until part.ReceiveAge == 0 or os.clock()-t0 > 5
+        part.CFrame = targetCF
+        task.delay(1, function() bp2:Destroy(); bg:Destroy() end)
         task.wait(0.3)
-        rtUsePaint(part,"anchor")
+        rtUsePaint(part, "anchor")
         task.wait(0.3)
-        part.CanCollide=true
+        part.CanCollide = true
         return true
     end
 
-    local function rtRunRotation(BLOCK,targetCF,GEAR)
-        -- unanchor first
+    local function rtRunRotation(BLOCK, targetCF, GEAR)
         if BLOCK.Anchored then
-            rtUsePaint(BLOCK,"anchor")
-            local t0=os.clock()
-            repeat task.wait() until BLOCK.Anchored==false or os.clock()-t0>5
+            local evP = rtToolEvent("Paint")
+            if evP then
+                local pos = getHrp() and getHrp().Position or Vector3.zero
+                evP:FireServer(BLOCK, Enum.NormalId.Top, pos, "material", nil, "anchor", "")
+            end
+            local t0 = os.clock()
+            repeat task.wait() until BLOCK.Anchored == false or os.clock()-t0 > 5
             if BLOCK.Anchored then return false end
         end
-        local ch=LP.Character
-        if ch and GEAR.Parent~=ch then GEAR.Parent=ch end
+        local ch = LP.Character
+        if ch and GEAR.Parent ~= ch then GEAR.Parent = ch end
         task.wait(0.1)
-        GEAR.Remote:FireServer(Enum.KeyCode.Q)
+        local remote = GEAR:FindFirstChild("Remote")
+        if not remote then return false end
+        remote:FireServer(Enum.KeyCode.Q)
+        local evP2 = rtToolEvent("Paint")
+        local pos2 = getHrp() and getHrp().Position or Vector3.zero
         task.wait(2)
-        rtUsePaint(BLOCK,"collide")
+        if evP2 then evP2:FireServer(BLOCK, Enum.NormalId.Top, pos2, "material", nil, "collide", "") end
         task.wait(0.3)
-        rtUsePaint(BLOCK,"collide")
+        if evP2 then evP2:FireServer(BLOCK, Enum.NormalId.Top, pos2, "material", nil, "collide", "") end
         task.wait(0.3)
-        -- wait for timestop part
         local p
-        local t0=os.clock()
+        local t0 = os.clock()
         repeat
-            p=workspace:FindFirstChild("Part")
+            p = workspace:FindFirstChild("Part")
             if p and p:FindFirstChild("TimeStop") then break end
-            p=nil; task.wait(0.1)
-        until os.clock()-t0>3
-        if not p then return false end
-        local t1=os.clock()
-        repeat task.wait()
-        until not workspace:FindFirstChild("Part")
-            or not (workspace:FindFirstChild("Part") and workspace:FindFirstChild("Part"):FindFirstChild("TouchInterest"))
-            or os.clock()-t1>15
-        return rtRotateBlock(BLOCK,targetCF)
-    end
-
-    -- ---- get daggers: no team check, just always do it ----
-    local function rtGetDaggers()
-        if gettingGear then sendRaw("rotool: already getting daggers"); return end
-        gettingGear=true
-        addLogEntry("[RoTool] getting 7 daggers")
-        task.spawn(function()
-            -- equip Arkenstone if we have it
-            local ch=LP.Character
-            local bp=LP:FindFirstChild("Backpack")
-            if ch and bp then
-                local stone=bp:FindFirstChild("The Arkenstone")
-                if stone then stone.Parent=ch end
-            end
-            task.wait(0.3)
-            for i=1,7 do
-                sendRaw(";gear 71037101")
-                addLogEntry("[RoTool] dagger request "..i.."/7")
-                if i<7 then task.wait(1.4) end
-            end
-            task.wait(1.5)
-            local count=#rtAllDaggers()
-            sendRaw("rotool: got "..count.." dagger(s)")
-            addLogEntry("[RoTool] dagger count after: "..count)
-            gettingGear=false
-        end)
+            p = nil; task.wait(0.1)
+        until os.clock()-t0 > 3
+        if p then
+            local t1 = os.clock()
+            repeat task.wait() until not workspace:FindFirstChild("Part")
+                or not workspace:FindFirstChild("Part"):FindFirstChild("TouchInterest")
+                or os.clock()-t1 > 15
+        else
+            return false
+        end
+        return rtRotateBlock(BLOCK, targetCF)
     end
 
     -- ---- word builder ----
     local function rtBuildWord(rawWord)
-        if roBusy then sendRaw("rotool: already building, say !rotoolstop first"); return end
-        local word=tostring(rawWord or ""):upper():gsub("[^A-Z]","")
-        if word=="" then sendRaw("rotool: letters A-Z only"); return end
-        if #word>20 then word=word:sub(1,20) end
+        if roBusy then say("rotool is already building (say !rostop)"); return end
+        local word = tostring(rawWord or ""):upper():gsub("[^A-Z]", "")
+        if word == "" then say("!rotool needs a word (letters A-Z only)"); return end
+        if #word > 20 then word = word:sub(1,20) end
 
-        local missing={}
-        for _,n in ipairs({"Build","Paint","Shape"}) do
-            if not rtToolEvent(n) then missing[#missing+1]=n end
-        end
-        if #missing>0 then sendRaw("rotool: missing "..table.concat(missing,", ").." tool(s)"); return end
+        local missing = {}
+        for _, n in ipairs({"Build","Paint","Shape"}) do if not rtToolEvent(n) then missing[#missing+1] = n end end
+        if #missing > 0 then say("rotool: missing " .. table.concat(missing, ", ") .. " tool(s)"); return end
 
-        local hrp=LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-        if not hrp then sendRaw("rotool: no character"); return end
+        local hrp = getHrp()
+        if not hrp then say("rotool: no character"); return end
 
-        local T=roSize
-        local color=roColor
-        local look=hrp.CFrame.LookVector
+        local T     = roSize
+        local color = roColor
+        local unit  = T
+        local look  = hrp.CFrame.LookVector
         local fwd
-        if math.abs(look.X)>math.abs(look.Z) then
-            fwd=Vector3.new(look.X>0 and 1 or -1,0,0)
-        else
-            fwd=Vector3.new(0,0,look.Z>0 and 1 or -1)
-        end
-        local right=fwd:Cross(Vector3.yAxis)
-        local rightIsX=math.abs(right.X)>0.5
-        local n=#word
-        -- center the whole word so it's placed in front of the bot
-        local totalWidth=ADVANCE*n - (ADVANCE-4)  -- remove trailing gap
-        local base=Vector3.new(
-            math.floor(hrp.Position.X),
-            math.floor(hrp.Position.Y-3),
-            math.floor(hrp.Position.Z)
-        ) + fwd*(20+T)
-        local rsgn=((rightIsX and right.X or right.Z)>0) and 1 or -1
-        local baseR=rightIsX and base.X or base.Z
-        local baseD=rightIsX and base.Z or base.X
-        local fwdS=((rightIsX and fwd.Z or fwd.X)>0) and 1 or -1
-        local depthMin=fwdS>0 and baseD or (baseD-T)
-        -- centerU: offset so the whole word is centered on the bot's position
-        local centerU=(totalWidth)/2
-        local shiftV=-math.floor(-T/2+0.5)
-
+        if math.abs(look.X) > math.abs(look.Z) then fwd = Vector3.new(look.X>0 and 1 or -1,0,0)
+        else fwd = Vector3.new(0,0,look.Z>0 and 1 or -1) end
+        local right    = fwd:Cross(Vector3.yAxis)
+        local rightIsX = math.abs(right.X) > 0.5
+        local n        = #word
+        local centerU  = (ADVANCE*n - 2)/2
+        local base     = Vector3.new(math.floor(hrp.Position.X), math.floor(hrp.Position.Y-3), math.floor(hrp.Position.Z)) + fwd*(20+T)
+        local rsgn     = ((rightIsX and right.X or right.Z)>0) and 1 or -1
+        local baseR    = rightIsX and base.X or base.Z
+        local baseD    = rightIsX and base.Z or base.X
+        local fwdS     = ((rightIsX and fwd.Z or fwd.X)>0) and 1 or -1
+        local depthMin = fwdS>0 and baseD or (baseD-T)
+        local shiftV   = -math.floor(-T/2+0.5)
         local function rnd(x) return math.floor(x+0.5) end
         local function flatSize(w,h)
-            if rightIsX then return Vector3.new(w,h,T)
-            else return Vector3.new(T,h,w) end
+            if rightIsX then return Vector3.new(w,h,T) end
+            return Vector3.new(T,h,w)
         end
         local function worldPoint(ru,y)
-            if rightIsX then return Vector3.new(baseR+rsgn*ru,y,depthMin+T/2)
-            else return Vector3.new(depthMin+T/2,y,baseR+rsgn*ru) end
+            if rightIsX then return Vector3.new(baseR+rsgn*ru, y, depthMin+T/2) end
+            return Vector3.new(depthMin+T/2, y, baseR+rsgn*ru)
         end
 
-        local rects={}
+        local rects = {}
         local function addRect(ra,rb,va,vb)
-            local pieces={{ra,rb,va,vb}}
-            for _,p in ipairs(rects) do
-                local nxt={}
-                for _,r in ipairs(pieces) do
-                    if r[2]<=p[1] or r[1]>=p[2] or r[4]<=p[3] or r[3]>=p[4] then
-                        nxt[#nxt+1]=r
+            local pieces = {{ra,rb,va,vb}}
+            for _, p in ipairs(rects) do
+                local nxt = {}
+                for _, r in ipairs(pieces) do
+                    if r[2]<=p[1] or r[1]>=p[2] or r[4]<=p[3] or r[3]>=p[4] then nxt[#nxt+1]=r
                     else
-                        local ma,mb=math.max(r[1],p[1]),math.min(r[2],p[2])
+                        local ma,mb = math.max(r[1],p[1]),math.min(r[2],p[2])
                         if r[1]<p[1] then nxt[#nxt+1]={r[1],p[1],r[3],r[4]} end
                         if r[2]>p[2] then nxt[#nxt+1]={p[2],r[2],r[3],r[4]} end
                         if r[3]<p[3] then nxt[#nxt+1]={ma,mb,r[3],p[3]} end
                         if r[4]>p[4] then nxt[#nxt+1]={ma,mb,p[4],r[4]} end
                     end
                 end
-                pieces=nxt
+                pieces = nxt
             end
-            for _,r in ipairs(pieces) do rects[#rects+1]=r end
+            for _, r in ipairs(pieces) do rects[#rects+1] = r end
         end
 
-        local slanted={}
-        for i=1,n do
-            local strokes=FONT[word:sub(i,i)]
+        local slanted = {}
+        for i = 1, n do
+            local strokes = FONT[word:sub(i,i)]
             if strokes then
-                local off=(i-1)*ADVANCE
-                for _,s in ipairs(strokes) do
-                    local u1,v1,u2,v2=s[1]+off,s[2],s[3]+off,s[4]
-                    local ruA,ruB=(u1-centerU)*T,(u2-centerU)*T
-                    local du,dv=u2-u1,v2-v1
+                local off = (i-1)*ADVANCE
+                for _, s in ipairs(strokes) do
+                    local u1,v1,u2,v2 = s[1]+off, s[2], s[3]+off, s[4]
+                    local ruA,ruB = (u1-centerU)*unit, (u2-centerU)*unit
+                    local du,dv = u2-u1, v2-v1
                     if math.abs(dv)<1e-6 then
-                        local vlo=rnd(v1*T-T/2)
-                        addRect(rnd(math.min(ruA,ruB)-T/2),rnd(math.max(ruA,ruB)+T/2),vlo,vlo+T)
+                        local vlo = rnd(v1*unit-T/2)
+                        addRect(rnd(math.min(ruA,ruB)-T/2), rnd(math.max(ruA,ruB)+T/2), vlo, vlo+T)
                     elseif math.abs(du)<1e-6 then
-                        local ra=rnd(ruA-T/2)
-                        addRect(ra,ra+T,rnd(math.min(v1,v2)*T-T/2),rnd(math.max(v1,v2)*T+T/2))
+                        local ra = rnd(ruA-T/2)
+                        addRect(ra,ra+T, rnd(math.min(v1,v2)*unit-T/2), rnd(math.max(v1,v2)*unit+T/2))
                     else
-                        local len=math.clamp(math.floor(math.sqrt(du*du+dv*dv)*T+T+0.5),1,64)
-                        local sz=flatSize(len,T)
-                        local c2=worldPoint((ruA+ruB)/2,base.Y+(v1+v2)/2*T+T/2)
-                        local corner=Vector3.new(rnd(c2.X-sz.X/2),rnd(c2.Y-sz.Y/2),rnd(c2.Z-sz.Z/2))
-                        local finalC=corner+sz/2
-                        slanted[#slanted+1]={
-                            corner=corner,size=sz,c=finalC,
-                            stage=corner-fwd*(T+6),
-                            target=CFrame.new(finalC)*CFrame.fromAxisAngle(-fwd,math.atan2(dv,du)),
+                        local len = math.clamp(math.floor(math.sqrt(du*du+dv*dv)*unit+T+0.5),1,64)
+                        local sz  = flatSize(len,T)
+                        local c2  = worldPoint((ruA+ruB)/2, base.Y+(v1+v2)/2*unit+T/2)
+                        local corner = Vector3.new(rnd(c2.X-sz.X/2), rnd(c2.Y-sz.Y/2), rnd(c2.Z-sz.Z/2))
+                        local finalC = corner + sz/2
+                        slanted[#slanted+1] = {
+                            corner = corner, size = sz, c = finalC,
+                            stage  = corner - fwd*(T+6),
+                            target = CFrame.new(finalC)*CFrame.fromAxisAngle(-fwd, math.atan2(dv,du)),
                         }
                     end
                 end
             end
         end
 
-        local straight={}
-        for _,r in ipairs(rects) do
-            local w,h=r[2]-r[1],r[4]-r[3]
-            local lo=math.min(baseR+rsgn*r[1],baseR+rsgn*r[2])
-            local y=base.Y+r[3]+shiftV
-            local sz=flatSize(w,h)
-            local corner=rightIsX and Vector3.new(lo,y,depthMin) or Vector3.new(depthMin,y,lo)
-            straight[#straight+1]={corner=corner,size=sz,c=corner+sz/2}
+        local straight = {}
+        for _, r in ipairs(rects) do
+            local w,h = r[2]-r[1], r[4]-r[3]
+            local lo = math.min(baseR+rsgn*r[1], baseR+rsgn*r[2])
+            local y  = base.Y+r[3]+shiftV
+            local sz = flatSize(w,h)
+            local corner = rightIsX and Vector3.new(lo,y,depthMin) or Vector3.new(depthMin,y,lo)
+            straight[#straight+1] = {corner=corner, size=sz, c=corner+sz/2}
         end
+        if #straight+#slanted == 0 then say("rotool: nothing to build for '"..word.."'"); return end
 
-        if #straight+#slanted==0 then sendRaw("rotool: nothing to build for '"..word.."'"); return end
-
-        local hasDaggers=#rtAllDaggers()>0
-        local doSlanted=#slanted>0 and hasDaggers
-        local total=#straight+(doSlanted and #slanted or 0)
-
-        roBusy=true; roStop=false
-        addLogEntry("[RoTool] building '"..word.."' ("..total.." bricks, "..#slanted.." slanted)")
-        sendRaw("rotool: building "..word.." ("..total.." bricks".. (not hasDaggers and #slanted>0 and ", no daggers so skipping "..#slanted.." slanted strokes" or "") ..")")
+        local hasDaggers = #rtAllDaggers() > 0
+        local doSlanted  = #slanted > 0 and hasDaggers
+        local total      = #straight + (doSlanted and #slanted or 0)
+        if #slanted > 0 and not hasDaggers then
+            say("rotool: no daggers, skipping slanted strokes (say !rotool to get daggers first)")
+        end
+        roBusy = true; roStop = false
+        log("building '"..word.."' ("..total.." bricks)")
+        say("rotool: building "..word.." ("..total.." bricks)")
 
         task.spawn(function()
-            local ok,err=pcall(function()
+            local ok, err = pcall(function()
                 rtStartLock(); rtEquipKit()
 
-                -- straight strokes
-                for idx,job in ipairs(straight) do
+                for _, job in ipairs(straight) do
                     if roStop then return end
                     rtEquipKit()
-                    if not rtBrickNear(job.c,1.6) then
-                        for _=1,3 do
-                            if rtPlaceBrick(job.corner,job.size,color) then break end
-                            if roStop then return end
-                            task.wait(0.4)
-                        end
+                    local b = rtBrickNear(job.c, 1.6)
+                    for _ = 1,3 do
+                        if b then break end
+                        b = rtPlaceBrick(job.corner, job.size, color)
+                        if b or roStop then break end
+                        task.wait(0.4)
                     end
                 end
 
-                -- repair pass
-                for pass=1,2 do
-                    local redo=false
-                    for _,job in ipairs(straight) do
+                for _ = 1,2 do
+                    local redo = false
+                    for _, job in ipairs(straight) do
                         if roStop then return end
                         if not rtBrickNear(job.c,1.6) then
-                            redo=true; rtEquipKit()
-                            rtPlaceBrick(job.corner,job.size,color)
+                            redo = true; rtEquipKit()
+                            rtPlaceBrick(job.corner, job.size, color)
                         end
                     end
                     if not redo then break end
                 end
 
-                -- slanted strokes (need daggers)
                 if doSlanted then
-                    for _,job in ipairs(slanted) do
+                    for _, job in ipairs(slanted) do
                         if roStop then return end
                         rtEquipKit()
                         local brick
                         if not rtBrickNear(job.c,1.6) then
-                            for _=1,3 do
-                                brick=rtPlaceBrick(job.stage,job.size,color)
+                            for _ = 1,3 do
+                                brick = rtPlaceBrick(job.stage, job.size, color)
                                 if brick or roStop then break end
                                 task.wait(0.4)
                             end
                         end
                         if brick then
-                            for _=1,3 do
+                            for _ = 1,3 do
                                 if roStop then return end
-                                local t0=os.clock()
-                                local GEAR,ready=rtPickDagger()
-                                while GEAR and not ready and os.clock()-t0<90 and not roStop do
-                                    task.wait(0.5); GEAR,ready=rtPickDagger()
+                                local t0 = os.clock()
+                                local GEAR, ready = rtPickDagger()
+                                while GEAR and not ready and os.clock()-t0 < 90 and not roStop do
+                                    task.wait(0.5); GEAR, ready = rtPickDagger()
                                 end
                                 if roStop then return end
                                 if not GEAR then break end
-                                lockTgt2=brick.Position+Vector3.new(0,12,0)
+                                lockTgt2 = brick.Position + Vector3.new(0,12,0)
                                 rtEquipKit()
-                                if rtRunRotation(brick,job.target,GEAR) then break end
+                                local ok2 = rtRunRotation(brick, job.target, GEAR)
+                                if ok2 then break end
                                 task.wait(1)
                             end
                         end
                     end
                 end
             end)
-
-            rtStopLock(); roBusy=false
+            rtStopLock(); roBusy = false
             if not ok then
-                sendRaw("rotool: error - "..tostring(err):sub(1,80))
-                addLogEntry("[RoTool] error: "..tostring(err))
+                say("rotool: error - "..tostring(err):sub(1,80))
+                log("error: "..tostring(err))
             elseif roStop then
-                sendRaw("rotool: stopped")
+                say("rotool: stopped")
             else
-                sendRaw("rotool: "..word.." done!")
-                addLogEntry("[RoTool] '"..word.."' done")
+                say("rotool: "..word.." done!")
+                log("'"..word.."' done")
             end
         end)
     end
 
-    -- ---- command listener ----
-    local function handleRoTool(plr,text)
-        if _G.KokuwareUnloaded or _G.KokuwareRunId~=myRun then return end
-        if type(text)~="string" or not plr then return end
-        -- allow owner + perm owners only
-        local owner=getActiveUsername()
-        local allowed= K.Access.isPermOwner(plr)
-            or (owner and plr.Name:lower()==owner:lower())
-            or plr==LP
-        if not allowed then return end
+    -- ---- get 7 daggers ----
+    local function findStone()
+        local ch = LP.Character
+        local bp = LP:FindFirstChild("Backpack")
+        return (ch and ch:FindFirstChild("The Arkenstone")) or (bp and bp:FindFirstChild("The Arkenstone"))
+    end
+    local function onChosenTeam()
+        local t = LP.Team
+        return t ~= nil and t.Name == "Chosen"
+    end
 
-        local clean=text:match("^%s*(.-)%s*$"):lower()
+    local function rtGetDaggers()
+        if gettingGear then say("rotool: already getting daggers"); return end
+        if not (onChosenTeam() or findStone()) then
+            say("rotool: need The Arkenstone or Chosen team to get daggers")
+            return
+        end
+        gettingGear = true
+        local before = #rtAllDaggers()
+        log("getting 7 daggers (have "..before..")")
+        task.spawn(function()
+            pcall(function()
+                for i = 1, 7 do
+                    if isStale() or roStop then break end
+                    -- re-check every loop (team can change, stone can move)
+                    if not onChosenTeam() then
+                        local stone = findStone()
+                        local ch = LP.Character
+                        if stone and ch and stone.Parent ~= ch then
+                            stone.Parent = ch
+                            task.wait(0.25)
+                        end
+                    end
+                    say(";gear 71037101")
+                    if i < 7 then task.wait(1.5) end
+                end
+                task.wait(1.5)
+                local count = #rtAllDaggers()
+                if count > before then
+                    say("rotool: got daggers ("..count.." in inventory)")
+                else
+                    say("rotool: no daggers received - bot may not be able to run ;gear")
+                end
+                log("dagger count: "..count)
+            end)
+            gettingGear = false
+        end)
+    end
+
+    -- ---- status (debug) ----
+    local function rtStatus()
+        local have = {}
+        for _, n in ipairs({"Build","Paint","Shape"}) do
+            have[#have+1] = n .. (rtToolEvent(n) and "=ok" or "=MISSING")
+        end
+        say("rotool status: " .. table.concat(have, " ")
+            .. " | daggers=" .. #rtAllDaggers()
+            .. " | chosen=" .. tostring(onChosenTeam())
+            .. " | stone=" .. tostring(findStone() ~= nil))
+    end
+
+    -- ---- command hook ----
+    local seen = {}
+    local function handleRoTool(plr, text)
+        if isStale() then return end
+        if type(text) ~= "string" or not plr then return end
+        if not isAllowed(plr) then return end
+
+        -- Chatted AND MessageReceived both fire for the same message; ignore the duplicate
+        local key = plr.UserId .. ":" .. text
+        local now = os.clock()
+        if seen[key] and now - seen[key] < 1.5 then return end
+        seen[key] = now
+
+        local clean = text:match("^%s*(.-)%s*$"):lower()
         local body
-        for _,p in ipairs({"!",".","/",";"}) do
-            if clean:sub(1,#p)==p then body=clean:sub(#p+1); break end
+        for _, p in ipairs({"!",".","/",";"}) do
+            if clean:sub(1,#p) == p then body = clean:sub(#p+1); break end
         end
         if not body then return end
-        local cmd,args=body:match("^(%S+)%s*(.-)%s*$")
+
+        local cmd, args = body:match("^(%S+)%s*(.-)%s*$")
         if not cmd then return end
 
-        if cmd=="rotool" then
-            if args=="" then
+        if cmd == "rotool" then
+            if args == "" then
                 task.spawn(rtGetDaggers)
             else
-                task.spawn(rtBuildWord,args)
+                if roBusy or kitWaiting then
+                    say("rotool is already running (say !rostop)")
+                    return
+                end
+                task.spawn(function()
+                    -- get the kit first, then start after KIT_WAIT seconds
+                    kitWaiting = true
+                    roStop = false
+                    say(";Bkit me")
+                    log("waiting "..KIT_WAIT.."s for kit")
+                    local t0 = os.clock()
+                    while os.clock() - t0 < KIT_WAIT do
+                        if roStop or isStale() then break end
+                        task.wait(0.25)
+                    end
+                    kitWaiting = false
+                    if roStop or isStale() then
+                        say("rotool: stopped")
+                        return
+                    end
+                    local ok, e = pcall(rtBuildWord, args)
+                    if not ok then
+                        say("rotool: error - " .. tostring(e):sub(1,80))
+                        log("error: " .. tostring(e))
+                    end
+                end)
             end
-        elseif cmd=="rotoolstop" then
-            roStop=true
-            addLogEntry("[RoTool] stop requested")
-            sendRaw("rotool: stopping...")
-        elseif cmd=="rocolor" then
-            local hex=args:upper():gsub("[^%x]","")
-            if #hex==6 then
-                roColor=Color3.fromRGB(tonumber(hex:sub(1,2),16),tonumber(hex:sub(3,4),16),tonumber(hex:sub(5,6),16))
-                sendRaw("rotool color: #"..hex)
+        elseif cmd == "rogear" then
+            task.spawn(rtGetDaggers)
+        elseif cmd == "rostop" then
+            roStop = true
+            log("stop requested")
+        elseif cmd == "rostatus" then
+            task.spawn(rtStatus)
+        elseif cmd == "rocolor" then
+            local hex = args:upper():gsub("[^%x]", "")
+            if #hex == 6 then
+                roColor = Color3.fromRGB(tonumber(hex:sub(1,2),16), tonumber(hex:sub(3,4),16), tonumber(hex:sub(5,6),16))
+                say("rotool color set to #"..hex)
             else
-                sendRaw("Usage: !rocolor RRGGBB")
+                say("Usage: !rocolor RRGGBB  (e.g. !rocolor FF0000)")
             end
-        elseif cmd=="rosize" then
-            local n=tonumber(args)
-            if n and n>=1 and n<=4 then
-                roSize=math.floor(n)
-                sendRaw("rotool size: "..roSize)
-            else
-                sendRaw("Usage: !rosize 1-4")
-            end
+        elseif cmd == "rosize" then
+            local n = tonumber(args)
+            if n and n>=1 and n<=4 then roSize = math.floor(n); say("rotool stroke size: "..roSize)
+            else say("Usage: !rosize 1-4") end
         end
     end
 
-    local function hookRo(p)
-        p.Chatted:Connect(function(msg) handleRoTool(p,msg) end)
+    local function safeHandle(p, msg)
+        local ok, e = pcall(handleRoTool, p, msg)
+        if not ok then warn("[RoTool] handler error: " .. tostring(e)) end
     end
-    for _,p in ipairs(Players:GetPlayers()) do hookRo(p) end
+
+    -- hook chat
+    local function hookRo(p)
+        p.Chatted:Connect(function(msg) safeHandle(p, msg) end)
+    end
+    for _, p in ipairs(Players:GetPlayers()) do hookRo(p) end
     Players.PlayerAdded:Connect(hookRo)
     pcall(function()
         TextChatService.MessageReceived:Connect(function(m)
-            local src=m and m.TextSource
-            local plr=src and Players:GetPlayerByUserId(src.UserId)
-            if plr then handleRoTool(plr,m.Text) end
+            local src = m and m.TextSource
+            local plr = src and Players:GetPlayerByUserId(src.UserId)
+            if plr then safeHandle(plr, m.Text) end
         end)
     end)
 
+    log("loaded - say !rostatus to test")
+
 end, function(e)
     warn("[Kokuware RoTool] "..tostring(e))
-    pcall(notify,"Kokuware RoTool error: "..tostring(e):sub(1,80),7)
+    if type(notify) == "function" then pcall(notify, "Kokuware RoTool error: "..tostring(e):sub(1,80), 7) end
 end)
