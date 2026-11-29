@@ -1127,6 +1127,9 @@ do
     end
     E.snapGrid = snapGrid
     local function mod4(n) return ((n % 4) + 4) % 4 end
+    local function posKey(p)
+        return math.floor(p.X*2+0.5)..","..math.floor(p.Y*2+0.5)..","..math.floor(p.Z*2+0.5)
+    end
 
     local function transformSize(size, rCF)
         local rx, ry, rz = rCF.RightVector, rCF.UpVector, rCF.LookVector
@@ -1406,7 +1409,7 @@ do
         return bf and bf:FindFirstChild(LocalPlayer.Name)
     end
 
-    -- Live brick tracking (event-driven, no looping)
+    -- live brick tracking (E._arrive, when set, is called for every brick that shows up)
     local _brickCount = 0
     local _newestBrick = nil
     local _brickFolder = nil
@@ -1425,12 +1428,16 @@ do
             if b:IsA("BasePart") and b.Name == "Brick" then
                 _brickCount += 1
                 _newestBrick = b
+                local cb = E._arrive
+                if cb then cb(b) end
             end
         end
         _brickFolderConn1 = pf.ChildAdded:Connect(function(b)
             if b:IsA("BasePart") and b.Name == "Brick" then
                 _brickCount += 1
                 _newestBrick = b
+                local cb = E._arrive
+                if cb then cb(b) end
             end
         end)
         _brickFolderConn2 = pf.ChildRemoved:Connect(function(b)
@@ -1455,7 +1462,6 @@ do
         return Vector3.new(centerPos.X - h.X + 0.5, centerPos.Y - h.Y + 0.5, centerPos.Z - h.Z + 0.5)
     end
 
-    -- Squared-distance proximity check (no sqrt)
     local function findBlockNear(targetPos, radius)
         local pf = getPlayerBricksFolder()
         if not pf then return nil end
@@ -1469,7 +1475,6 @@ do
         return nil
     end
 
-    -- Persistent Heartbeat position lock (no repeated Connect/Disconnect per block)
     local lockPos = nil
     local function lockPosition(targetPos)
         lockPos = targetPos
@@ -1529,7 +1534,6 @@ do
         if toolConn then toolConn:Disconnect(); toolConn = nil end
     end
 
-    -- Fast paint: fires once with emoji combo, falls back only if needed
     local function paintBlock(brick, color, material)
         local pt, hrp = findToolByName("Paint"), getHRP()
         if not (pt and hrp) then return false end
@@ -1557,28 +1561,87 @@ do
         for _ = 1, 4 do
             if not brick.Parent or brick.Anchored == want then return end
             pcall(function() pt.event:FireServer(brick, Enum.NormalId.Top, hrp.Position, "material", nil, "anchor", "") end)
-            task.wait(0.05)
+            task.wait(0.15)
         end
-    end
-    local function resizeBlock(brick, targetSize)
-        local st, hrp = findToolByName("Shape"), getHRP()
-        if not (st and brick and hrp) then return false end
-        local pos = hrp.Position
-        local rightN = math.floor(targetSize.X - 1)
-        local topN   = math.floor(targetSize.Y - 1)
-        local backN  = math.floor(targetSize.Z - 1)
-        for i = 1, math.max(rightN, topN, backN) do
-            local b = getNewestBrick(); if not b then return false end
-            if i <= rightN then pcall(function() st.event:FireServer(b, Enum.NormalId.Right, pos, "increase") end); RunService.Heartbeat:Wait() end
-            b = getNewestBrick(); if not b then return false end
-            if i <= topN   then pcall(function() st.event:FireServer(b, Enum.NormalId.Top,   pos, "increase") end); RunService.Heartbeat:Wait() end
-            b = getNewestBrick(); if not b then return false end
-            if i <= backN  then pcall(function() st.event:FireServer(b, Enum.NormalId.Back,  pos, "increase") end); RunService.Heartbeat:Wait() end
-        end
-        return true
     end
 
-    -- Improved placeBlock: Heartbeat polling instead of task.wait loops
+    -- SHAPE TOOL: verified resize. Fires the increases in a burst, then keeps checking the brick's REAL size.
+    -- It only fires again if the size has stopped changing (so a slow server can't make it overshoot),
+    -- and if the game swaps the brick for a new one it follows the replacement.
+    -- Returns ok, brick (the brick may be a replacement).
+    local function resizeBlock(brick, targetSize)
+        local st = findToolByName("Shape")
+        if not (st and brick) then return false, brick end
+        local faces = {Enum.NormalId.Right, Enum.NormalId.Top, Enum.NormalId.Back}
+        local want = {math.floor(targetSize.X + 0.5), math.floor(targetSize.Y + 0.5), math.floor(targetSize.Z + 0.5)}
+        local lastPos = brick.Position
+
+        local function cur()
+            if brick.Parent then lastPos = brick.Position; return brick end
+            local nb = findBlockNear(lastPos, 8) or getNewestBrick()
+            if nb and nb.Parent then brick = nb; lastPos = nb.Position; return nb end
+            return nil
+        end
+        local function rem()
+            local b = cur()
+            if not b then return nil end
+            local s = b.Size
+            return {want[1] - math.floor(s.X + 0.5), want[2] - math.floor(s.Y + 0.5), want[3] - math.floor(s.Z + 0.5)}
+        end
+        local function done(r) return r ~= nil and r[1] <= 0 and r[2] <= 0 and r[3] <= 0 end
+        local function where()
+            local h = getHRP()
+            return h and h.Position or lastPos
+        end
+
+        local r = rem()
+        if not r then return false, brick end
+        if done(r) then return true, brick end
+
+        local fired = 0
+        for round = 1, math.max(r[1], r[2], r[3]) do
+            for a = 1, 3 do
+                if round <= r[a] then
+                    local b = cur()
+                    if b then
+                        pcall(function() st.event:FireServer(b, faces[a], where(), "increase") end)
+                        fired += 1
+                        if fired % 9 == 0 then RunService.Heartbeat:Wait() end
+                    end
+                end
+            end
+            if E.stopFlag then return false, brick end
+        end
+
+        local t0 = os.clock()
+        local b0 = cur()
+        local lastSize = b0 and b0.Size or Vector3.zero
+        local lastChange = os.clock()
+        while os.clock() - t0 < 10 do
+            if E.stopFlag then return false, brick end
+            r = rem()
+            if not r then return false, brick end
+            if done(r) then return true, brick end
+            local b = cur()
+            if b and b.Size ~= lastSize then lastSize = b.Size; lastChange = os.clock() end
+            if os.clock() - lastChange > 0.5 then
+                -- stalled: some increases were dropped, send what is still missing
+                for a = 1, 3 do
+                    if r[a] > 0 and b then
+                        for _ = 1, math.min(r[a], 6) do
+                            pcall(function() st.event:FireServer(b, faces[a], where(), "increase") end)
+                        end
+                    end
+                end
+                lastChange = os.clock()
+            else
+                RunService.Heartbeat:Wait()
+            end
+        end
+        return done(rem()), brick
+    end
+
+    -- single-block placement (slow but safe). Used as the fallback / repair path.
     local function placeBlock(bd, skipCheck)
         local bt = findToolByName("Build")
         if not bt then return false end
@@ -1603,7 +1666,7 @@ do
             _refreshBrickTracking()
             if _brickCount ~= initial then break end
             attempts += 1
-            if attempts % 4 == 0 then fire() end
+            if attempts % 6 == 0 then fire() end
         end
         if _brickCount == initial then return false end
         local newBrick = _newestBrick
@@ -1614,7 +1677,8 @@ do
             sprayBlock(newBrick, spray.face, spray.text, spray.colorHex)
         end
         if bd.needsResize and bd.size ~= Vector3.new(1, 1, 1) then
-            resizeBlock(newBrick, bd.size)
+            local _, nb = resizeBlock(newBrick, bd.size)
+            newBrick = nb or newBrick
         end
         if bd.anchored == false then anchorBlock(newBrick, false) end
         return true
@@ -1625,6 +1689,21 @@ do
 
     function E.stop() E.stopFlag = true end
 
+    -- =====================================================================
+    -- FAST BUILDER
+    --   * blocks are grouped into small 3D cells; the character teleports to a cell once
+    --     and ALL placements for that cell are fired together
+    --   * every new brick is caught by the folder's ChildAdded event (no polling per block)
+    --     and painted the moment it appears (one paint call, verified later in one sweep)
+    --   * anything the server did not accept falls back to the old single-block path
+    -- The batch size ADAPTS: it grows while the server accepts everything and halves when it drops
+    -- placements, so it finds the fastest safe speed for the game/ping on its own.
+    local CELL     = 16   -- studs per cell
+    local BATCH    = 24   -- starting batch size
+    local MAXBATCH = 48   -- never fire more than this at once
+    local MINBATCH = 2
+    local HEIGHT   = 10   -- how far above the batch the character hovers
+    -- =====================================================================
     function E.run(blocks, opts)
         opts = opts or {}
         if E.busy then return false, "already building" end
@@ -1642,7 +1721,7 @@ do
         E.busy, E.stopFlag = true, false
         local label = opts.label or "Building"
 
-        -- Raise fps cap while building for maximum responsiveness
+        -- raise fps cap while building (heartbeat speed = fps)
         local MS = K.MemSave
         local oldFps = MS and MS.fps
         pcall(function() if setfpscap then setfpscap(240) end end)
@@ -1652,98 +1731,279 @@ do
 
         local total, finished, skipped = #blocks, 0, 0
         local ok, err = pcall(function()
-            local done, fails = {}, {}
-
-            -- Sort once by proximity to starting position
-            local hrpStart = getHRP()
-            if hrpStart then
-                local origin = hrpStart.Position
-                table.sort(blocks, function(a, b)
-                    local da = a.centerPos - origin
-                    local db = b.centerPos - origin
-                    return (da.X*da.X + da.Y*da.Y + da.Z*da.Z) < (db.X*db.X + db.Y*db.Y + db.Z*db.Z)
-                end)
-            end
-
-            -- one pass over existing bricks -> O(1) "already built?" checks (no per-block folder scan)
-            local have0 = {}
-            do
-                local pf0 = getPlayerBricksFolder()
-                if pf0 then
-                    for _, br in ipairs(pf0:GetChildren()) do
-                        if br:IsA("BasePart") and br.Name == "Brick" then
-                            local q = br.Position
-                            have0[math.floor(q.X*2+0.5)..","..math.floor(q.Y*2+0.5)..","..math.floor(q.Z*2+0.5)] = true
-                        end
-                    end
+            -- what already exists (one scan, not one per block)
+            local have = {}
+            local pf0 = getPlayerBricksFolder()
+            if pf0 then
+                for _, b in ipairs(pf0:GetChildren()) do
+                    if b:IsA("BasePart") and b.Name == "Brick" then have[posKey(b.Position)] = true end
                 end
             end
-            local idx = 1
-            while idx <= #blocks do
-                if E.stopFlag then break end
-                local hrp = getHRP()
-                if not hrp then
-                    task.wait(0.3)
+
+            local items = {}
+            for _, bd in ipairs(blocks) do
+                if have[posKey(bd.centerPos)] then
+                    finished += 1
                 else
-                    if #missingTools(needShape) > 0 then E.status("Tool lost - stopped"); E.stopFlag = true; break end
-                    local b = blocks[idx]
-                    local cp = b.centerPos
-                    if done[idx] then
-                        idx += 1
-                    elseif have0[math.floor(cp.X*2+0.5)..","..math.floor(cp.Y*2+0.5)..","..math.floor(cp.Z*2+0.5)] then
-                        done[idx] = true; finished += 1; idx += 1
-                    elseif placeBlock(b, true) then
-                        done[idx] = true; finished += 1; idx += 1
-                    else
-                        fails[idx] = (fails[idx] or 0) + 1
-                        if fails[idx] >= 3 then
-                            done[idx] = true; finished += 1; skipped += 1; idx += 1
-                        end
-                    end
-                    unlockPosition()
-                    -- Throttle status updates to every 10 blocks
-                    if finished % 10 == 0 then
-                        E.status(label .. " " .. finished .. "/" .. total .. (skipped > 0 and (" (" .. skipped .. " skipped)") or ""))
-                    end
+                    items[#items + 1] = {
+                        b = bd,
+                        pos = bd.needsResize and getCornerPosition(bd.centerPos, bd.size) or bd.centerPos,
+                        mode = not bd.canCollide
+                            and (bd.needsResize and "detailed nocollide" or "nocollide")
+                            or  (bd.needsResize and "detailed" or "normal"),
+                    }
                 end
             end
 
+            -- group into cells, walk the cells in a snake so the teleports stay short
+            local cells, cellList = {}, {}
+            for _, it in ipairs(items) do
+                local ix, iy, iz = math.floor(it.pos.X / CELL), math.floor(it.pos.Y / CELL), math.floor(it.pos.Z / CELL)
+                local key = ix .. "," .. iy .. "," .. iz
+                local c = cells[key]
+                if not c then
+                    c = {ix = ix, iy = iy, iz = iz, list = {}}
+                    cells[key] = c
+                    cellList[#cellList + 1] = c
+                end
+                c.list[#c.list + 1] = it
+            end
+            table.sort(cellList, function(a, b)
+                if a.iy ~= b.iy then return a.iy < b.iy end
+                if a.ix ~= b.ix then return a.ix < b.ix end
+                if a.ix % 2 == 0 then return a.iz < b.iz end
+                return a.iz > b.iz
+            end)
+
+            local placed = {}   -- items we hold a brick for (used by the paint check)
+
+            local function paintIt(it, pt)
+                if not pt then return end
+                local h = getHRP()
+                local p = h and h.Position or lockPos or it.pos
+                local mname = MaterialToPaintName[it.b.material] or "smooth"
+                pcall(function() pt.event:FireServer(it.brick, Enum.NormalId.Left, p, "both \u{1F91D}", it.b.color, mname, "") end)
+            end
+
+            local function processBatch(batch)
+                local n = #batch
+                local bt, pt = findToolByName("Build"), findToolByName("Paint")
+                if not bt then return end
+                if not getHRP() then
+                    task.wait(0.3)
+                    if not getHRP() then return end
+                end
+
+                local sx, sy, sz = 0, 0, 0
+                for _, it in ipairs(batch) do sx += it.pos.X; sy += it.pos.Y; sz += it.pos.Z end
+                lockPosition(Vector3.new(sx / n, sy / n + HEIGHT, sz / n))
+                _refreshBrickTracking()               -- bind the folder before we start listening
+                RunService.Heartbeat:Wait()
+                RunService.Heartbeat:Wait()           -- let the teleport reach the server
+
+                local arrived, ai, unmatched = {}, 1, n
+                E._arrive = function(b) arrived[#arrived + 1] = b end
+
+                local function matchArrivals()
+                    while ai <= #arrived do
+                        local brick = arrived[ai]; ai += 1
+                        if brick.Parent then
+                            local bp = brick.Position
+                            local best, bestD = nil, 9
+                            for _, it in ipairs(batch) do
+                                if not it.brick then
+                                    local d = bp - it.pos
+                                    local d2 = d.X*d.X + d.Y*d.Y + d.Z*d.Z
+                                    if d2 < bestD then best, bestD = it, d2 end
+                                end
+                            end
+                            if best then
+                                best.brick = brick
+                                unmatched -= 1
+                                paintIt(best, pt)     -- painted the instant it exists
+                            end
+                        end
+                    end
+                end
+
+                local function fire(it)
+                    pcall(function() bt.event:FireServer(workspace.Terrain, Enum.NormalId.Top, it.pos, it.mode) end)
+                end
+
+                for i, it in ipairs(batch) do
+                    fire(it)
+                    if i % 4 == 0 then RunService.Heartbeat:Wait() end
+                end
+
+                local t0, refired = os.clock(), false
+                while unmatched > 0 and not E.stopFlag do
+                    RunService.Heartbeat:Wait()
+                    _refreshBrickTracking()
+                    matchArrivals()
+                    local el = os.clock() - t0
+                    if el > 0.8 and not refired then
+                        refired = true
+                        for _, it in ipairs(batch) do if not it.brick then fire(it) end end
+                    end
+                    if el > 2 then break end
+                end
+                matchArrivals()
+                E._arrive = nil
+                local fastOk = (unmatched == 0 and not refired)
+
+                -- extras for the blocks we got: sprays, shape tool resize, anchor
+                for _, it in ipairs(batch) do
+                    local bd = it.b
+                    if it.brick then
+                        finished += 1
+                        for _, sp in ipairs(bd.sprays or {}) do
+                            sprayBlock(it.brick, sp.face, sp.text, sp.colorHex)
+                        end
+                        if bd.needsResize and bd.size ~= Vector3.new(1, 1, 1) then
+                            local _, nb = resizeBlock(it.brick, bd.size)
+                            it.brick = nb or it.brick
+                        end
+                        if bd.anchored == false and it.brick.Parent then anchorBlock(it.brick, false) end
+                        placed[#placed + 1] = it
+                    end
+                end
+                RunService.Heartbeat:Wait()
+                RunService.Heartbeat:Wait()           -- let the paint packets leave while we are still here
+                return fastOk
+            end
+
+            local curBatch = BATCH
+            local function report()
+                E.status(label .. " " .. finished .. "/" .. total)
+                if opts.progress then pcall(opts.progress, finished, total) end
+            end
+            local function waitIfPaused()
+                while K.AdvBuild and K.AdvBuild.paused and not E.stopFlag do task.wait(0.2) end
+            end
+
+            for _, c in ipairs(cellList) do
+                if E.stopFlag then break end
+                waitIfPaused()
+                if #missingTools(needShape) > 0 then
+                    E.status("Tool lost - stopped")
+                    E.stopFlag = true
+                    break
+                end
+                local plain, special = {}, {}
+                for _, it in ipairs(c.list) do
+                    if it.b.needsResize and it.b.size ~= Vector3.new(1, 1, 1) then
+                        special[#special + 1] = it      -- shape-tool blocks go one at a time (positions are 1 stud apart)
+                    else
+                        plain[#plain + 1] = it
+                    end
+                end
+                table.sort(plain, function(a, b)
+                    local pa, pb = a.pos, b.pos
+                    if pa.Y ~= pb.Y then return pa.Y < pb.Y end
+                    if pa.X ~= pb.X then return pa.X < pb.X end
+                    return pa.Z < pb.Z
+                end)
+                local i = 1
+                while i <= #plain do
+                    if E.stopFlag then break end
+                    waitIfPaused()
+                    local batch = {}
+                    for j = i, math.min(#plain, i + curBatch - 1) do batch[#batch + 1] = plain[j] end
+                    i += #batch
+                    local good = processBatch(batch)
+                    if good == true then
+                        curBatch = math.min(MAXBATCH, curBatch + 4)
+                    else
+                        curBatch = math.max(MINBATCH, math.floor(curBatch / 2))
+                    end
+                    report()
+                end
+                for _, it in ipairs(special) do
+                    if E.stopFlag then break end
+                    waitIfPaused()
+                    processBatch({it})
+                    report()
+                end
+            end
+            E._arrive = nil
+
+            -- one sweep to fix any paint that did not apply
+            if not E.stopFlag then
+                task.wait(0.25)
+                for pass = 1, 2 do
+                    local bad = {}
+                    for _, it in ipairs(placed) do
+                        local br, bd = it.brick, it.b
+                        if br and br.Parent then
+                            local matOk = (MaterialToPaintName[bd.material] == nil) or br.Material == bd.material
+                            if not (colorClose(br.Color, bd.color) and matOk) then bad[#bad + 1] = it end
+                        end
+                    end
+                    if #bad == 0 then break end
+                    E.status("Fixing paint on " .. #bad .. " block(s)")
+                    local pt = findToolByName("Paint")
+                    for _, it in ipairs(bad) do
+                        if E.stopFlag then break end
+                        lockPosition(it.brick.Position + Vector3.new(0, 12, 0))
+                        RunService.Heartbeat:Wait()
+                        local h = getHRP()
+                        local mname = MaterialToPaintName[it.b.material] or "smooth"
+                        if pt and h then
+                            pcall(function()
+                                pt.event:FireServer(it.brick, Enum.NormalId.Left, h.Position, pass == 1 and "both" or "both \u{1F91D}", it.b.color, mname, "")
+                            end)
+                        end
+                    end
+                    task.wait(0.3)
+                end
+            end
+
+            -- repair: anything the fast path missed goes through the slow, safe path
             for pass = 1, 2 do
                 if E.stopFlag then break end
-                local have = {}
+                local have2 = {}
                 local pf = getPlayerBricksFolder()
                 if pf then
                     for _, b in ipairs(pf:GetChildren()) do
-                        if b:IsA("BasePart") and b.Name == "Brick" then
-                            local p = b.Position
-                            have[math.floor(p.X*2+0.5)..","..math.floor(p.Y*2+0.5)..","..math.floor(p.Z*2+0.5)] = true
-                        end
+                        if b:IsA("BasePart") and b.Name == "Brick" then have2[posKey(b.Position)] = true end
                     end
                 end
                 local missingList = {}
                 for _, b in ipairs(blocks) do
-                    local p = b.centerPos
-                    if not have[math.floor(p.X*2+0.5)..","..math.floor(p.Y*2+0.5)..","..math.floor(p.Z*2+0.5)] then
-                        missingList[#missingList+1] = b
-                    end
+                    if not have2[posKey(b.centerPos)] then missingList[#missingList + 1] = b end
                 end
                 if #missingList == 0 then break end
-                E.status("Repair pass "..pass..": "..#missingList.." missing")
+                E.status("Repair pass " .. pass .. ": " .. #missingList .. " missing")
                 for _, b in ipairs(missingList) do
                     if E.stopFlag then break end
                     if getHRP() then
-                        if placeBlock(b) and skipped > 0 then skipped -= 1 end
+                        placeBlock(b)
                         unlockPosition()
                     else
                         task.wait(0.3)
                     end
                 end
             end
+
+            -- final count
+            if not E.stopFlag then
+                local have3 = {}
+                local pf = getPlayerBricksFolder()
+                if pf then
+                    for _, b in ipairs(pf:GetChildren()) do
+                        if b:IsA("BasePart") and b.Name == "Brick" then have3[posKey(b.Position)] = true end
+                    end
+                end
+                for _, b in ipairs(blocks) do
+                    if not have3[posKey(b.centerPos)] then skipped += 1 end
+                end
+            end
         end)
 
+        E._arrive = nil
         unlockPosition(); stopToolForcing(); disableNoclip()
 
-        -- Restore fps cap
+        -- restore fps cap
         if MS and oldFps then
             MS.fps = oldFps
             if MS.active then pcall(function() if setfpscap then setfpscap(oldFps) end end) end
@@ -1813,19 +2073,23 @@ do
         return table.concat(parts), #parts
     end
 
+    -- rounded to 3 decimals so shape-tool sizes/positions (e.g. 9.9999998) save as clean numbers
+    local function r3(n) return math.floor(n * 1000 + 0.5) / 1000 end
+
     function E.exportJSON(bricks)
         local out = {}
         for _, d in ipairs(bricks) do
             local size, pos, c = d.Size, d.Position, d.Color
             local blk = {
-                p = {pos.X, pos.Y, pos.Z},
+                p = {r3(pos.X), r3(pos.Y), r3(pos.Z)},
                 c = {math.round(c.R * 255), math.round(c.G * 255), math.round(c.B * 255)},
                 a = d.Anchored, cc = d.CanCollide,
                 m = MaterialToPaintName[d.Material], o = d.Material.Name,
             }
-            if size.X ~= 4 or size.Y ~= 4 or size.Z ~= 4 then
-                blk.p = {pos.X - size.X / 2 + 0.5, pos.Y - size.Y / 2 + 0.5, pos.Z - size.Z / 2 + 0.5}
-                blk.s = {size.X, size.Y, size.Z}
+            if math.abs(size.X - 4) > 0.01 or math.abs(size.Y - 4) > 0.01 or math.abs(size.Z - 4) > 0.01 then
+                local sx, sy, sz = math.floor(size.X + 0.5), math.floor(size.Y + 0.5), math.floor(size.Z + 0.5)
+                blk.p = {r3(pos.X - sx / 2 + 0.5), r3(pos.Y - sy / 2 + 0.5), r3(pos.Z - sz / 2 + 0.5)}
+                blk.s = {sx, sy, sz}
             end
             local sp = {}
             for _, child in ipairs(d:GetChildren()) do
@@ -6805,3 +7069,76 @@ end, function(e)
     warn("[Kokuware RoTool] " .. tostring(e))
     if type(notify) == "function" then pcall(notify, "Kokuware RoTool error: " .. tostring(e):sub(1, 80), 7) end
 end)
+
+
+-- =====================================================================
+-- FAST ADVANCED AUTOBUILD (paste at the very BOTTOM of the script, after everything else)
+-- Replaces the 30-block chunk loop: the whole build goes to the fast builder in ONE pass,
+-- so there is no per-chunk setup/teardown. Pause / Resume / Stop still work.
+-- !autobuild=true, the window's Start button and Repair all use this automatically.
+-- =====================================================================
+do
+    local AB, E = K.AdvBuild, K.Build
+    if AB and E then
+        function AB.run(blocks)
+            if AB.running then
+                AB.setStatus("Already building")
+                return false
+            end
+            if E.busy then
+                AB.setStatus("The old Auto-Build is still running - stop it first")
+                return false
+            end
+            if not blocks or #blocks == 0 then
+                AB.setStatus("Nothing to build - load a build first")
+                return false
+            end
+            AB.running, AB.stopFlag, AB.paused = true, false, false
+            AB.last = blocks
+            AB.hook()
+            local ordered = AB.orderBlocks(blocks)
+            local total = #ordered
+            AB.setProgress(0)
+            AB.setStatus("Building " .. total .. " blocks")
+            task.spawn(function()
+                local ok, err = pcall(function()
+                    local good, why = E.run(ordered, {
+                        label = "Building",
+                        progress = function(f, t) AB.setProgress(f / math.max(1, t)) end,
+                    })
+                    if good == false and why then
+                        AB.setStatus("Stopped: " .. tostring(why))
+                        if why == "tools" then
+                            AB.setDetail("Grab your Build + Paint (+ Shape) tools, then press Start again.")
+                        end
+                        return
+                    end
+                    -- E.run already did its own repair passes; these are extra safety passes
+                    for pass = 1, AB.passes do
+                        if AB.stopFlag then return end
+                        local missing = AB.findMissing(ordered)
+                        if #missing == 0 then break end
+                        AB.setDetail(string.format("Verify pass %d/%d: %d block(s) missing", pass, AB.passes, #missing))
+                        local g2, w2 = E.run(missing, {label = "Repair " .. pass})
+                        if g2 == false and w2 then return end
+                    end
+                end)
+                AB.running = false
+                AB.paused = false
+                if not ok then
+                    AB.setStatus("Error: " .. tostring(err))
+                    addLogEntry("[AdvBuild] error: " .. tostring(err))
+                elseif AB.stopFlag then
+                    AB.setStatus("Stopped")
+                else
+                    local left = #AB.findMissing(ordered)
+                    AB.setProgress(1)
+                    AB.setStatus(left == 0 and string.format("Done and verified: %d/%d blocks", total, total)
+                        or string.format("Finished: %d/%d verified, %d need attention (try Repair)", total - left, total, left))
+                    addLogEntry(string.format("[AdvBuild] finished %d/%d", total - left, total))
+                end
+            end)
+            return true
+        end
+    end
+end
