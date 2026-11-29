@@ -1,8 +1,12 @@
--- KOKUWARE ALT CONTROL
--- Alt-control only (no hub GUI): chat commands for your alts, formations, anti-lag, memory saving mode, !save/!load/!deletesave and autobuild.
--- !sign works on any bot once you set !bots <total> so each bot knows its slot.
+-- KOKUWARE HUB (universal, single file, single GUI)
+-- Credits: Kokushibo
+-- Made by Kokushibo
+-- Host this file on GitHub as KOKUWAREHUB.TXT and run it with:
+-- loadstring(game:HttpGet("https://raw.githubusercontent.com/yournameoriginalshorts-tech/Kokuware.IoI/main/KokuwareHUB"))()
+
 
 -- Kokuware
+-- Made by Kokushibo
 if type(_G.KokuwareUnloadFn) == "function" then pcall(_G.KokuwareUnloadFn) end
 _G.KokuwareUnloaded = false
 local runId = os.clock()
@@ -17,12 +21,11 @@ local SCRIPT_URL  = "https://raw.githubusercontent.com/yournameoriginalshorts-te
 local ACCESS_URL  = "https://raw.githubusercontent.com/yournameoriginalshorts-tech/Kokuware.IoI/main/access.json"
 local ACCESS_REFRESH = 60
 
--- Bot slots in order: egorassistant = #1, egorassistant2 = #2 ... egorassistant9 = #9
-local BOT_NAMES = {"egorassistant", "egorassistant2", "egorassistant3", "egorassistant4", "egorassistant5", "egorassistant6", "egorassistant7", "egorassistant8", "egorassistant9", "HUBBABUBBABUNGUS2", "Spikeymat"}
+local BOT_NAMES = {"HUBBABUBBABUNGUS2", "Spikeymat"}
 
-local PERM_OWNERS = {"iyuurank2", "Ronaldoisthegoat2023", "teebiu", "teebiu_alt", "kupcake3245"}
-local WHITELISTED = {"egorassistant", "egorassistant2", "egorassistant3", "egorassistant4", "egorassistant5", "egorassistant6", "egorassistant7", "egorassistant8", "egorassistant9", "Spikeymat", "HUBBABUBBABUNGUS2"}
-local BLACKLISTED = {"kupcake3245"}
+local PERM_OWNERS = {"iyuurank2", "Ronaldoisthegoat2023", "teebiu", "teebiu_alt"}
+local WHITELISTED = {"Spikeymat", "HUBBABUBBABUNGUS2"}
+local BLACKLISTED = {}
 
 local PREFIXES = {".", "!", "/", ";"}
 
@@ -733,6 +736,13 @@ local function enableAnimations_g()
 end
 
 do
+    -- =========================================================
+    -- KOKUWARE ANTILAG  |  credits to Kokushibo
+    -- Sourced from Kokushibo's research.
+    -- Normal mode: hides effects, lowers quality, saves/restores.
+    -- MAX mode: also destroys textures, makes other players invisible,
+    --           stops sounds, cuts all GPU passes for maximum FPS gain.
+    -- =========================================================
     local AL = {saved = setmetatable({}, {__mode = "k"}), conns = {}, active = false, max = false, id = 0, render3d = true}
     K.AntiLag = AL
 
@@ -750,24 +760,51 @@ do
         return ch ~= nil and d:IsDescendantOf(ch)
     end
 
+    -- Destroy-strip: used in MAX mode — permanently removes the object to free memory
+    local function destroyStrip(d)
+        if d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Smoke") or d:IsA("Fire")
+            or d:IsA("Sparkles") or d:IsA("Explosion") or d:IsA("Highlight") or d:IsA("Light")
+            or d:IsA("SurfaceAppearance") or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("ForceField")
+            or d:IsA("PostEffect") or d:IsA("MaterialVariant") or d:IsA("Clouds") or d:IsA("Atmosphere")
+            or d:IsA("Decal") or d:IsA("Texture") or d:IsA("Sound") then
+            pcall(d.Destroy, d); return true
+        end
+        if d:IsA("Shirt") or d:IsA("Pants") or d:IsA("ShirtGraphic") or d:IsA("CharacterMesh") then
+            if not isMine(d) then pcall(d.Destroy, d); return true end
+        end
+        if d:IsA("MeshPart") then
+            pcall(function() d.TextureID = "" end)
+            pcall(function() d.MaterialVariant = "" end)
+        elseif d:IsA("SpecialMesh") then
+            pcall(function() d.TextureId = "" end)
+        elseif d:IsA("BasePart") then
+            pcall(function() d.MaterialVariant = "" end)
+        end
+        return false
+    end
+
+    -- Soft-strip: saves properties and disables/hides things (reversible)
     local function strip(d)
+        if AL.max then
+            if destroyStrip(d) then return end
+        end
         if d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Smoke") or d:IsA("Fire")
             or d:IsA("Sparkles") or d:IsA("Highlight") or d:IsA("Light") then
-            if AL.max then pcall(d.Destroy, d) else setProp(d, "Enabled", false) end
+            setProp(d, "Enabled", false)
         elseif d:IsA("Explosion") then
             setProp(d, "Visible", false)
         elseif d:IsA("Decal") or d:IsA("Texture") then
-            if not isMine(d) then
-                if AL.max then pcall(d.Destroy, d) else setProp(d, "Transparency", 1) end
-            end
+            if not isMine(d) then setProp(d, "Transparency", 1) end
         elseif d:IsA("BillboardGui") or d:IsA("SurfaceGui") then
             setProp(d, "Enabled", false)
         elseif d:IsA("ForceField") then
             setProp(d, "Visible", false)
         elseif d:IsA("SurfaceAppearance") or d:IsA("MaterialVariant") then
-            if AL.max then pcall(d.Destroy, d) end
+            pcall(d.Destroy, d)
         elseif d:IsA("Shirt") or d:IsA("Pants") or d:IsA("ShirtGraphic") or d:IsA("CharacterMesh") then
-            if AL.max and not isMine(d) then pcall(d.Destroy, d) end
+            if not isMine(d) then pcall(d.Destroy, d) end
+        elseif d:IsA("Sound") then
+            if not isMine(d) then setProp(d, "Volume", 0) end
         elseif d:IsA("Terrain") then
             return
         elseif d:IsA("BasePart") then
@@ -777,20 +814,25 @@ do
                 setProp(d, "RenderFidelity", Enum.RenderFidelity.Performance)
                 if AL.max then pcall(function() d.TextureID = "" end) end
             end
-            if AL.max and not isMine(d) then
-                setProp(d, "Transparency", 1)
-                setProp(d, "Material", Enum.Material.SmoothPlastic)
+            if not isMine(d) then
+                local p = d.Parent
+                if AL.max or (p and p:IsA("Accessory")) then
+                    setProp(d, "Transparency", 1)
+                    setProp(d, "Material", Enum.Material.SmoothPlastic)
+                end
             end
         end
     end
 
     local function sweep(myId)
         local list = workspace:GetDescendants()
+        local n = 0
         local last = os.clock()
         for i = 1, #list do
             if not AL.active or AL.id ~= myId then return end
             strip(list[i])
-            if i % 200 == 0 and os.clock() - last > 0.004 then task.wait(); last = os.clock() end
+            n = n + 1
+            if n % 400 == 0 and os.clock() - last > 0.004 then task.wait(); last = os.clock() end
         end
     end
 
@@ -802,9 +844,14 @@ do
         setProp(L, "EnvironmentDiffuseScale", 0)
         setProp(L, "EnvironmentSpecularScale", 0)
         setProp(L, "FogEnd", 9e9)
+        setProp(L, "Brightness", 1)
+        setProp(L, "Ambient", Color3.fromRGB(0, 0, 0))
+        setProp(L, "OutdoorAmbient", Color3.fromRGB(0, 0, 0))
         for _, d in ipairs(L:GetDescendants()) do
             if d:IsA("PostEffect") then setProp(d, "Enabled", false)
-            elseif d:IsA("Atmosphere") then setProp(d, "Density", 0); setProp(d, "Haze", 0)
+            elseif d:IsA("Atmosphere") then
+                setProp(d, "Density", 0); setProp(d, "Haze", 0)
+                setProp(d, "Glare", 0); setProp(d, "Offset", 0)
             elseif d:IsA("Sky") then
                 if AL.max then pcall(d.Destroy, d) else setProp(d, "StarCount", 0) end
             end
@@ -813,20 +860,30 @@ do
         if T then
             setProp(T, "WaterWaveSize", 0); setProp(T, "WaterWaveSpeed", 0)
             setProp(T, "WaterReflectance", 0); setProp(T, "Decoration", false)
-            for _, c in ipairs(T:GetChildren()) do if c:IsA("Clouds") then setProp(c, "Enabled", false) end end
+            for _, c in ipairs(T:GetChildren()) do
+                if c:IsA("Clouds") then setProp(c, "Enabled", false) end
+            end
         end
+        -- Disable streaming to avoid chunk-load CPU spikes
+        pcall(function() workspace.StreamingEnabled = false end)
         pcall(function() settings().Physics.AllowSleep = true end)
+        pcall(function() settings().Rendering.EagerBulkExecution = false end)
         pcall(function() game:GetService("SoundService").AmbientReverb = Enum.ReverbType.NoReverb end)
+        pcall(function() game:GetService("SoundService").RespectFilteringEnabled = true end)
         pcall(function()
             local R = settings().Rendering
             if AL.oldQuality == nil then AL.oldQuality = R.QualityLevel end
             R.QualityLevel = Enum.QualityLevel.Level01
             R.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level04
         end)
+        -- Destroy material variants to free GPU memory
+        pcall(function()
+            for _, v in ipairs(game:GetService("MaterialService"):GetChildren()) do v:Destroy() end
+        end)
         if AL.max then
-            pcall(function()
-                for _, v in ipairs(game:GetService("MaterialService"):GetChildren()) do v:Destroy() end
-            end)
+            -- Full GC flush on enable in MAX mode
+            pcall(collectgarbage, "collect")
+            pcall(collectgarbage, "collect")
         end
     end
 
@@ -836,7 +893,7 @@ do
             return
         end
         AL.active = false
-        AL.id += 1
+        AL.id = AL.id + 1
         for _, c in ipairs(AL.conns) do pcall(function() c:Disconnect() end) end
         AL.conns = {}
         for inst, props in pairs(AL.saved) do
@@ -848,7 +905,7 @@ do
             AL.oldQuality = nil
         end)
         if not AL.render3d then AL.set3D(true) end
-        addLogEntry("[AntiLag] off" .. (AL.max and " (destroyed textures need a rejoin)" or ""))
+        addLogEntry("[AntiLag] off" .. (AL.max and " (destroyed textures need a rejoin to come back)" or ""))
     end
 
     function AL.on(maxMode)
@@ -859,38 +916,74 @@ do
         end
         AL.active = true
         AL.max = maxMode
-        AL.id += 1
+        AL.id = AL.id + 1
         local myId = AL.id
         worldSettings()
         task.spawn(sweep, myId)
+
+        -- Stop other players' animations and hide them in MAX
         task.spawn(function()
+            local interval = maxMode and 0.5 or 1
             while AL.active and AL.id == myId do
                 for _, plr in ipairs(Players:GetPlayers()) do
                     if plr ~= LocalPlayer and plr.Character then
                         local hum = plr.Character:FindFirstChildOfClass("Humanoid")
                         if hum then
                             pcall(function() hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end)
+                            pcall(function() hum.NameDisplayDistance = 0 end)
+                            pcall(function() hum.HealthDisplayDistance = 0 end)
                             local an = hum:FindFirstChildOfClass("Animator")
                             if an then
                                 for _, t in ipairs(an:GetPlayingAnimationTracks()) do pcall(function() t:Stop(0) end) end
                             end
                         end
+                        if maxMode then
+                            for _, part in ipairs(plr.Character:GetDescendants()) do
+                                if part:IsA("BasePart") or part:IsA("MeshPart") then
+                                    pcall(function() part.Transparency = 1 end)
+                                end
+                            end
+                        end
                     end
                 end
-                task.wait(1)
+                task.wait(interval)
             end
         end)
+
+        -- Strip new descendants as they appear
         AL.conns[#AL.conns + 1] = workspace.DescendantAdded:Connect(function(d)
             if AL.active then strip(d) end
         end)
-        task.spawn(function()
-            while AL.active and AL.id == myId do
-                pcall(collectgarbage, "collect")
-                task.wait(20)
+
+        -- Strip new character parts when players join
+        AL.conns[#AL.conns + 1] = Players.PlayerAdded:Connect(function(plr)
+            plr.CharacterAdded:Connect(function(ch)
+                task.wait(0.5)
+                for _, d in ipairs(ch:GetDescendants()) do
+                    if AL.active then strip(d) end
+                end
+            end)
+        end)
+
+        -- Mute new sounds that appear mid-session
+        AL.conns[#AL.conns + 1] = workspace.DescendantAdded:Connect(function(d)
+            if AL.active and d:IsA("Sound") and not isMine(d) then
+                setProp(d, "Volume", 0)
             end
         end)
-        addLogEntry("[AntiLag] " .. (maxMode and "MAX" or "normal") .. " mode on - KokuAntiLag")
-        notify("KokuAntiLag", (maxMode and "MAX" or "Normal") .. " mode on.", 5)
+
+        -- Aggressive GC loop: more frequent in MAX mode to keep RAM low
+        task.spawn(function()
+            local gcInterval = maxMode and 8 or 20
+            while AL.active and AL.id == myId do
+                pcall(collectgarbage, "collect")
+                if maxMode then pcall(collectgarbage, "step", 500) end
+                task.wait(gcInterval)
+            end
+        end)
+
+        addLogEntry("[AntiLag] " .. (maxMode and "MAX" or "normal") .. " mode on - credits to Kokushibo")
+        notify("KokuAntiLag", (maxMode and "MAX" or "Normal") .. " mode on. Made by Kokushibo.", 5)
     end
 
     function AL.set3D(enabled)
@@ -898,112 +991,6 @@ do
         pcall(function() RunService:Set3dRenderingEnabled(AL.render3d) end)
         pcall(function() if setfpscap then setfpscap(AL.render3d and 60 or 15) end end)
         addLogEntry("[AntiLag] 3D rendering " .. (AL.render3d and "on" or "off"))
-    end
-
-    -- ================= MEMORY SAVING MODE =================
-    local MS = {active = false, fps = 10, id = 0, conns = {}}
-    K.MemSave = MS
-
-    local function clampFps(n)
-        n = tonumber(n) or 10
-        return math.max(1, math.min(70, math.floor(n)))
-    end
-
-    local function trimOther(d)
-        -- only removes cosmetic stuff; never touches HumanoidRootPart/Humanoid/Head so formations keep working
-        if d:IsA("Sound") then
-            if d.Name ~= "KokuMusic" then pcall(function() d:Stop(); d:Destroy() end) end
-        elseif d:IsA("Accessory") or d:IsA("Hat") then
-            local ch = d.Parent
-            if ch and ch ~= LocalPlayer.Character then pcall(d.Destroy, d) end
-        elseif d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Smoke") or d:IsA("Fire")
-            or d:IsA("Sparkles") or d:IsA("Light") or d:IsA("Highlight") or d:IsA("PostEffect")
-            or d:IsA("Decal") or d:IsA("Texture") or d:IsA("SurfaceAppearance") then
-            if not (LocalPlayer.Character and d:IsDescendantOf(LocalPlayer.Character)) then pcall(d.Destroy, d) end
-        elseif d:IsA("BillboardGui") or d:IsA("SurfaceGui") then
-            pcall(function() d.Enabled = false end)
-        end
-    end
-
-    local function trimSweep(myId)
-        local list = workspace:GetDescendants()
-        local last = os.clock()
-        for i = 1, #list do
-            if not MS.active or MS.id ~= myId then return end
-            trimOther(list[i])
-            if i % 150 == 0 and os.clock() - last > 0.004 then task.wait(); last = os.clock() end
-        end
-    end
-
-    function MS.setFps(n)
-        MS.fps = clampFps(n)
-        if MS.active then pcall(function() if setfpscap then setfpscap(MS.fps) end end) end
-    end
-
-    function MS.on(fps)
-        if fps then MS.fps = clampFps(fps) end
-        if MS.active then MS.setFps(MS.fps); return end
-        MS.active = true
-        MS.id += 1
-        local myId = MS.id
-        -- 1) anti-lag MAX underneath (textures, particles, lighting, shadows, terrain decoration)
-        pcall(function() if not (AL.active and AL.max) then AL.on(true) end end)
-        -- 2) 3D rendering off (GUI keeps drawing), fps cap 1-70
-        pcall(function() RunService:Set3dRenderingEnabled(false) end)
-        AL.render3d = false
-        pcall(function() if setfpscap then setfpscap(MS.fps) end end)
-        -- 3) core gui we do not need
-        pcall(function()
-            local SG = game:GetService("StarterGui")
-            MS.coreOld = MS.coreOld or {}
-            for _, t in ipairs({Enum.CoreGuiType.Backpack, Enum.CoreGuiType.Health, Enum.CoreGuiType.EmotesMenu, Enum.CoreGuiType.PlayerList}) do
-                if MS.coreOld[t] == nil then MS.coreOld[t] = SG:GetCoreGuiEnabled(t) end
-                SG:SetCoreGuiEnabled(t, false)
-            end
-        end)
-        -- 4) extra physics/render savings
-        pcall(function() settings().Physics.AllowSleep = true end)
-        pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
-        pcall(function() settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level04 end)
-        pcall(function() game:GetService("Lighting").Brightness = 0 end)
-        pcall(function() workspace.CurrentCamera.FieldOfView = 30 end)
-        -- 5) strip cosmetic instances now and as they are added
-        task.spawn(trimSweep, myId)
-        MS.conns[#MS.conns + 1] = workspace.DescendantAdded:Connect(function(d)
-            if MS.active then trimOther(d) end
-        end)
-        -- 6) keep memory low: GC, drop old log lines, re-apply cap/3D off if the game resets them
-        task.spawn(function()
-            while MS.active and MS.id == myId do
-                pcall(collectgarbage, "collect")
-                pcall(collectgarbage, "step", 200)
-                pcall(function() if setfpscap then setfpscap(MS.fps) end end)
-                pcall(function() RunService:Set3dRenderingEnabled(false) end)
-                task.wait(10)
-            end
-        end)
-        addLogEntry("[MemorySaving] ON - fps cap " .. MS.fps .. ", 3D rendering off")
-        notify("Kokuware", "Memory saving mode ON (fps cap " .. MS.fps .. ")", 4)
-    end
-
-    function MS.off()
-        if not MS.active then return end
-        MS.active = false
-        MS.id += 1
-        for _, c in ipairs(MS.conns) do pcall(function() c:Disconnect() end) end
-        MS.conns = {}
-        pcall(function() RunService:Set3dRenderingEnabled(true) end)
-        AL.render3d = true
-        pcall(function() if setfpscap then setfpscap(60) end end)
-        pcall(function()
-            local SG = game:GetService("StarterGui")
-            for t, v in pairs(MS.coreOld or {}) do SG:SetCoreGuiEnabled(t, v) end
-            MS.coreOld = nil
-        end)
-        pcall(function() workspace.CurrentCamera.FieldOfView = 70 end)
-        pcall(function() game:GetService("Lighting").Brightness = 2 end)
-        addLogEntry("[MemorySaving] OFF (removed textures/sounds need a rejoin to come back)")
-        notify("Kokuware", "Memory saving mode OFF", 4)
     end
 end
 
@@ -1091,8 +1078,7 @@ end
 K.gui.autoclicker = buildAutoclicker
 
 do
-    local E = {raw = nil, center = nil, bottom = nil, cf = nil, busy = false, stopFlag = false,
-        status = function() end}
+    local E = {}
     K.Build = E
 
     local SymbolToMaterial = {
@@ -1419,20 +1405,91 @@ do
         local bf = workspace:FindFirstChild("Bricks")
         return bf and bf:FindFirstChild(LocalPlayer.Name)
     end
-    local function getBrickCount()
-        local pf = getPlayerBricksFolder(); if not pf then return 0 end
-        local c = 0
-        for _, b in pairs(pf:GetChildren()) do if b:IsA("BasePart") and b.Name == "Brick" then c += 1 end end
-        return c
-    end
-    local function getNewestBrick()
-        local pf = getPlayerBricksFolder(); if not pf then return nil end
-        local newest
-        for _, b in pairs(pf:GetChildren()) do if b:IsA("BasePart") and b.Name == "Brick" then newest = b end end
-        return newest
+
+    -- Live brick tracking (event-driven, no looping)
+    local _brickCount = 0
+    local _newestBrick = nil
+    local _brickFolder = nil
+    local _brickFolderConn1, _brickFolderConn2
+
+    local function _refreshBrickTracking()
+        local pf = getPlayerBricksFolder()
+        if pf == _brickFolder then return end
+        _brickFolder = pf
+        _brickCount = 0
+        _newestBrick = nil
+        if _brickFolderConn1 then _brickFolderConn1:Disconnect() end
+        if _brickFolderConn2 then _brickFolderConn2:Disconnect() end
+        if not pf then return end
+        for _, b in ipairs(pf:GetChildren()) do
+            if b:IsA("BasePart") and b.Name == "Brick" then
+                _brickCount += 1
+                _newestBrick = b
+            end
+        end
+        _brickFolderConn1 = pf.ChildAdded:Connect(function(b)
+            if b:IsA("BasePart") and b.Name == "Brick" then
+                _brickCount += 1
+                _newestBrick = b
+            end
+        end)
+        _brickFolderConn2 = pf.ChildRemoved:Connect(function(b)
+            if b:IsA("BasePart") and b.Name == "Brick" then
+                _brickCount = math.max(0, _brickCount - 1)
+                if _newestBrick == b then _newestBrick = nil end
+            end
+        end)
     end
 
-    local noclipConn, toolConn, forcing, posLock = nil, nil, false, nil
+    local function getBrickCount()
+        _refreshBrickTracking()
+        return _brickCount
+    end
+    local function getNewestBrick()
+        _refreshBrickTracking()
+        return _newestBrick
+    end
+
+    local function getCornerPosition(centerPos, size)
+        local h = size / 2
+        return Vector3.new(centerPos.X - h.X + 0.5, centerPos.Y - h.Y + 0.5, centerPos.Z - h.Z + 0.5)
+    end
+
+    -- Squared-distance proximity check (no sqrt)
+    local function findBlockNear(targetPos, radius)
+        local pf = getPlayerBricksFolder()
+        if not pf then return nil end
+        local r2 = (radius or 1) * (radius or 1)
+        for _, b in ipairs(pf:GetChildren()) do
+            if b:IsA("BasePart") and b.Name == "Brick" then
+                local d = b.Position - targetPos
+                if d.X*d.X + d.Y*d.Y + d.Z*d.Z <= r2 then return b end
+            end
+        end
+        return nil
+    end
+
+    -- Persistent Heartbeat position lock (no repeated Connect/Disconnect per block)
+    local lockPos = nil
+    local function lockPosition(targetPos)
+        lockPos = targetPos
+        local hrp = getHRP()
+        if hrp then hrp.CFrame = CFrame.new(targetPos) end
+    end
+    local function unlockPosition()
+        lockPos = nil
+    end
+    local _buildLockConn = RunService.Heartbeat:Connect(function()
+        if not lockPos then return end
+        local hrp = getHRP()
+        if hrp then
+            hrp.CFrame = CFrame.new(lockPos)
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end
+    end)
+
+    local noclipConn, toolConn, forcing = nil, nil, false
     local function enableNoclip()
         if noclipConn then noclipConn:Disconnect() end
         noclipConn = RunService.Stepped:Connect(function()
@@ -1471,47 +1528,23 @@ do
         forcing = false
         if toolConn then toolConn:Disconnect(); toolConn = nil end
     end
-    local function lockPosition(targetPos)
-        if posLock then posLock:Disconnect() end
-        posLock = RunService.Heartbeat:Connect(function()
-            local hrp = getHRP()
-            if hrp then
-                hrp.CFrame = CFrame.new(targetPos)
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.AssemblyAngularVelocity = Vector3.zero
-            end
-        end)
-    end
-    local function unlockPosition() if posLock then posLock:Disconnect(); posLock = nil end end
 
-    local function findBlockNear(targetPos, radius)
-        local pf = getPlayerBricksFolder(); if not pf then return nil end
-        local best, bestDist = nil, radius or 1
-        for _, b in pairs(pf:GetChildren()) do
-            if b:IsA("BasePart") and b.Name == "Brick" then
-                local d = (b.Position - targetPos).Magnitude
-                if d < bestDist then best, bestDist = b, d end
-            end
-        end
-        return best
-    end
-    local function getCornerPosition(centerPos, size)
-        local h = size / 2
-        return Vector3.new(centerPos.X - h.X + 0.5, centerPos.Y - h.Y + 0.5, centerPos.Z - h.Z + 0.5)
-    end
-
+    -- Fast paint: fires once with emoji combo, falls back only if needed
     local function paintBlock(brick, color, material)
         local pt, hrp = findToolByName("Paint"), getHRP()
         if not (pt and hrp) then return false end
         local mname = MaterialToPaintName[material] or "smooth"
-        for try = 1, 3 do
-            if not brick.Parent then return false end
-            if colorClose(brick.Color, color) and brick.Material == material then return true end
-            pcall(function() pt.event:FireServer(brick, Enum.NormalId.Left, hrp.Position, (try % 2 == 1) and "both \u{1F91D}" or "both", color, mname, "") end)
-            task.wait(0.06)
+        if not (colorClose(brick.Color, color) and brick.Material == material) then
+            pcall(function() pt.event:FireServer(brick, Enum.NormalId.Left, hrp.Position, "both \u{1F91D}", color, mname, "") end)
+            RunService.Heartbeat:Wait()
+            if not (colorClose(brick.Color, color) and brick.Material == material) then
+                pcall(function() pt.event:FireServer(brick, Enum.NormalId.Left, hrp.Position, "both", color, mname, "") end)
+                RunService.Heartbeat:Wait()
+            end
         end
         return true
     end
+
     local function sprayBlock(brick, face, text, colorHex)
         local pt, hrp = findToolByName("Paint"), getHRP()
         if not (pt and hrp) then return false end
@@ -1524,7 +1557,7 @@ do
         for _ = 1, 4 do
             if not brick.Parent or brick.Anchored == want then return end
             pcall(function() pt.event:FireServer(brick, Enum.NormalId.Top, hrp.Position, "material", nil, "anchor", "") end)
-            task.wait(0.15)
+            task.wait(0.05)
         end
     end
     local function resizeBlock(brick, targetSize)
@@ -1536,43 +1569,51 @@ do
         local backN  = math.floor(targetSize.Z - 1)
         for i = 1, math.max(rightN, topN, backN) do
             local b = getNewestBrick(); if not b then return false end
-            if i <= rightN then pcall(function() st.event:FireServer(b, Enum.NormalId.Right, pos, "increase") end); task.wait(0.07) end
+            if i <= rightN then pcall(function() st.event:FireServer(b, Enum.NormalId.Right, pos, "increase") end); RunService.Heartbeat:Wait() end
             b = getNewestBrick(); if not b then return false end
-            if i <= topN   then pcall(function() st.event:FireServer(b, Enum.NormalId.Top,   pos, "increase") end); task.wait(0.07) end
+            if i <= topN   then pcall(function() st.event:FireServer(b, Enum.NormalId.Top,   pos, "increase") end); RunService.Heartbeat:Wait() end
             b = getNewestBrick(); if not b then return false end
-            if i <= backN  then pcall(function() st.event:FireServer(b, Enum.NormalId.Back,  pos, "increase") end); task.wait(0.07) end
+            if i <= backN  then pcall(function() st.event:FireServer(b, Enum.NormalId.Back,  pos, "increase") end); RunService.Heartbeat:Wait() end
         end
         return true
     end
 
-    local function placeBlock(bd)
+    -- Improved placeBlock: Heartbeat polling instead of task.wait loops
+    local function placeBlock(bd, skipCheck)
         local bt = findToolByName("Build")
         if not bt then return false end
         local placePos = bd.needsResize and getCornerPosition(bd.centerPos, bd.size) or bd.centerPos
         lockPosition(placePos + Vector3.new(0, 12, 0))
-        if findBlockNear(bd.centerPos, 1) then return true end
-        task.wait(0.03)
+
+        if not skipCheck and findBlockNear(bd.centerPos, 1) then return true end
+
         local placeMode = not bd.canCollide
             and (bd.needsResize and "detailed nocollide" or "nocollide")
             or  (bd.needsResize and "detailed" or "normal")
+
         local initial = getBrickCount()
-        local retryDelay = bd.canCollide and 0.05 or 0.2
-        pcall(function() bt.event:FireServer(workspace.Terrain, Enum.NormalId.Top, placePos, placeMode) end)
-        local attempts = 0
-        while getBrickCount() == initial and attempts < 40 do
-            task.wait(retryDelay); attempts += 1
+        local function fire()
             pcall(function() bt.event:FireServer(workspace.Terrain, Enum.NormalId.Top, placePos, placeMode) end)
         end
-        if getBrickCount() == initial then return false end
-        local newBrick = getNewestBrick(); if not newBrick then return false end
-        task.wait(0.02)
+
+        fire()
+        local attempts = 0
+        while attempts < 30 do
+            RunService.Heartbeat:Wait()
+            _refreshBrickTracking()
+            if _brickCount ~= initial then break end
+            attempts += 1
+            if attempts % 4 == 0 then fire() end
+        end
+        if _brickCount == initial then return false end
+        local newBrick = _newestBrick
+        if not newBrick then return false end
+
         paintBlock(newBrick, bd.color, bd.material)
         for _, spray in ipairs(bd.sprays or {}) do
-            task.wait(0.03)
             sprayBlock(newBrick, spray.face, spray.text, spray.colorHex)
         end
         if bd.needsResize and bd.size ~= Vector3.new(1, 1, 1) then
-            task.wait(0.02)
             resizeBlock(newBrick, bd.size)
         end
         if bd.anchored == false then anchorBlock(newBrick, false) end
@@ -1600,41 +1641,73 @@ do
         end
         E.busy, E.stopFlag = true, false
         local label = opts.label or "Building"
+
+        -- Raise fps cap while building for maximum responsiveness
+        local MS = K.MemSave
+        local oldFps = MS and MS.fps
+        pcall(function() if setfpscap then setfpscap(240) end end)
+        if MS and MS.active then MS.fps = 240 end
+
         startToolForcing(); enableNoclip()
 
         local total, finished, skipped = #blocks, 0, 0
         local ok, err = pcall(function()
             local done, fails = {}, {}
-            local function nearestUnbuilt(hrp)
-                local bestI, bestD = nil, math.huge
-                for i, b in ipairs(blocks) do
-                    if not done[i] then
-                        local d = (hrp.Position - b.centerPos).Magnitude
-                        if d < bestD then bestD, bestI = d, i end
+
+            -- Sort once by proximity to starting position
+            local hrpStart = getHRP()
+            if hrpStart then
+                local origin = hrpStart.Position
+                table.sort(blocks, function(a, b)
+                    local da = a.centerPos - origin
+                    local db = b.centerPos - origin
+                    return (da.X*da.X + da.Y*da.Y + da.Z*da.Z) < (db.X*db.X + db.Y*db.Y + db.Z*db.Z)
+                end)
+            end
+
+            -- one pass over existing bricks -> O(1) "already built?" checks (no per-block folder scan)
+            local have0 = {}
+            do
+                local pf0 = getPlayerBricksFolder()
+                if pf0 then
+                    for _, br in ipairs(pf0:GetChildren()) do
+                        if br:IsA("BasePart") and br.Name == "Brick" then
+                            local q = br.Position
+                            have0[math.floor(q.X*2+0.5)..","..math.floor(q.Y*2+0.5)..","..math.floor(q.Z*2+0.5)] = true
+                        end
                     end
                 end
-                return bestI
             end
-            while finished < total do
+            local idx = 1
+            while idx <= #blocks do
                 if E.stopFlag then break end
                 local hrp = getHRP()
                 if not hrp then
-                    task.wait(0.5)
+                    task.wait(0.3)
                 else
                     if #missingTools(needShape) > 0 then E.status("Tool lost - stopped"); E.stopFlag = true; break end
-                    local i = nearestUnbuilt(hrp)
-                    if not i then break end
-                    if placeBlock(blocks[i]) then
-                        done[i] = true; finished += 1
+                    local b = blocks[idx]
+                    local cp = b.centerPos
+                    if done[idx] then
+                        idx += 1
+                    elseif have0[math.floor(cp.X*2+0.5)..","..math.floor(cp.Y*2+0.5)..","..math.floor(cp.Z*2+0.5)] then
+                        done[idx] = true; finished += 1; idx += 1
+                    elseif placeBlock(b, true) then
+                        done[idx] = true; finished += 1; idx += 1
                     else
-                        fails[i] = (fails[i] or 0) + 1
-                        if fails[i] >= 3 then done[i] = true; finished += 1; skipped += 1 end
+                        fails[idx] = (fails[idx] or 0) + 1
+                        if fails[idx] >= 3 then
+                            done[idx] = true; finished += 1; skipped += 1; idx += 1
+                        end
                     end
                     unlockPosition()
-                    E.status(label .. " " .. finished .. "/" .. total .. (skipped > 0 and (" (" .. skipped .. " skipped)") or ""))
-                    task.wait(0.03)
+                    -- Throttle status updates to every 10 blocks
+                    if finished % 10 == 0 then
+                        E.status(label .. " " .. finished .. "/" .. total .. (skipped > 0 and (" (" .. skipped .. " skipped)") or ""))
+                    end
                 end
             end
+
             for pass = 1, 2 do
                 if E.stopFlag then break end
                 local have = {}
@@ -1643,33 +1716,39 @@ do
                     for _, b in ipairs(pf:GetChildren()) do
                         if b:IsA("BasePart") and b.Name == "Brick" then
                             local p = b.Position
-                            have[math.floor(p.X * 2 + 0.5) .. "," .. math.floor(p.Y * 2 + 0.5) .. "," .. math.floor(p.Z * 2 + 0.5)] = true
+                            have[math.floor(p.X*2+0.5)..","..math.floor(p.Y*2+0.5)..","..math.floor(p.Z*2+0.5)] = true
                         end
                     end
                 end
                 local missingList = {}
                 for _, b in ipairs(blocks) do
                     local p = b.centerPos
-                    if not have[math.floor(p.X * 2 + 0.5) .. "," .. math.floor(p.Y * 2 + 0.5) .. "," .. math.floor(p.Z * 2 + 0.5)] then
-                        missingList[#missingList + 1] = b
+                    if not have[math.floor(p.X*2+0.5)..","..math.floor(p.Y*2+0.5)..","..math.floor(p.Z*2+0.5)] then
+                        missingList[#missingList+1] = b
                     end
                 end
                 if #missingList == 0 then break end
-                E.status("Repair pass " .. pass .. ": " .. #missingList .. " missing")
+                E.status("Repair pass "..pass..": "..#missingList.." missing")
                 for _, b in ipairs(missingList) do
                     if E.stopFlag then break end
                     if getHRP() then
                         if placeBlock(b) and skipped > 0 then skipped -= 1 end
                         unlockPosition()
                     else
-                        task.wait(0.5)
+                        task.wait(0.3)
                     end
-                    task.wait(0.03)
                 end
             end
         end)
 
         unlockPosition(); stopToolForcing(); disableNoclip()
+
+        -- Restore fps cap
+        if MS and oldFps then
+            MS.fps = oldFps
+            if MS.active then pcall(function() if setfpscap then setfpscap(oldFps) end end) end
+        end
+
         E.busy = false
         if not ok then
             E.status("Error: " .. tostring(err))
@@ -1767,6 +1846,7 @@ do
         return ok
     end
 end
+
 
 
 -- =====================================================================
@@ -1976,7 +2056,7 @@ do
         return missing
     end
 
-    local CHUNK = 30
+    local CHUNK = 240
 
     -- runs a list of blocks through the hub's builder in small chunks so we can
     -- pause / stop between chunks and show real progress
@@ -3344,7 +3424,7 @@ function main(allowedUsername, slotNumber)
     end
     local function fireR6()
         holdStone()
-        task.wait(0.05)
+        task.wait(0.02)
         sendRaw(";R6")
     end
     local function nameMatch(arg)
@@ -3363,7 +3443,7 @@ function main(allowedUsername, slotNumber)
         end
         if not hit then return end
         local now = os.clock()
-        if now - r6Last < 0.5 then return end
+        if now - r6Last < 0.1 then return end
         r6Last = now
         addLogEntry("[R6] " .. sender.Name .. " said '" .. text .. "' -> ;R6")
         task.spawn(fireR6)
@@ -3371,9 +3451,10 @@ function main(allowedUsername, slotNumber)
 
     task.spawn(function()
         task.wait(0.5)
-        if messageToggles.loading then sendChat("Kokuware") end
+        if messageToggles.loading then sendChat("Kokuware - made by Kokushibo") end
     end)
 
+    local function sendAlert(msg) for _ = 1, 5 do sendChat(msg); task.wait(0.1) end end
 
     local function getTarget(text)
         if not text or text == "" then return nil end
@@ -3468,13 +3549,7 @@ function main(allowedUsername, slotNumber)
             end
         end
         if #roster >= 2 then
-            local function botIdx(p)
-                for i, n in ipairs(BOT_NAMES) do
-                    if p.Name:lower() == n:lower() then return i end
-                end
-                return 999
-            end
-            table.sort(roster, function(a, b) return botIdx(a) < botIdx(b) end)
+            table.sort(roster, function(a, b) return a.UserId < b.UserId end)
             for i, plr in ipairs(roster) do
                 if plr == LocalPlayer then return i, #roster end
             end
@@ -3494,7 +3569,7 @@ function main(allowedUsername, slotNumber)
         stopAllMovement()
         if inplace then createPlatform(); return end
         local flapping  = (formationType == "bodyguard")
-        local structure = (formationType == "staircase")
+        local structure = (formationType == "staircase" or formationType == "bridge")
         if follow or flapping or structure then createPlatform() end
         local function doTeleport()
             local myChar, targetChar = LocalPlayer.Character, target.Character
@@ -3504,13 +3579,12 @@ function main(allowedUsername, slotNumber)
             if not (myRoot and targetRoot) then return end
             local look, right = targetRoot.CFrame.LookVector, targetRoot.CFrame.RightVector
             local pos, faceTarget = nil, false
-            local slotNumber, totalBots = formationSlot()
             if formationType == "line" then
                 pos = targetRoot.Position - look*3 + right*((slotNumber-(totalBots+1)/2)*LINE_SPACING)
             elseif formationType == "lineup" then
                 pos = targetRoot.Position - look*(slotNumber*LINEUP_SPACING)
             elseif formationType == "circle" then
-                local idx, cnt = slotNumber, totalBots
+                local idx, cnt = formationSlot()
                 pos, faceTarget = getCirclePosition(targetRoot, idx, cnt, math.max(ORBIT_DISTANCE, cnt*0.8)), true
             elseif formationType == "star" then
                 pos, faceTarget = getStarPosition(targetRoot,slotNumber,totalBots,STAR_SIZE), true
@@ -3519,8 +3593,24 @@ function main(allowedUsername, slotNumber)
                 local col = ((slotNumber-1)%cols)-(cols-1)/2
                 local row = math.floor((slotNumber-1)/cols)-(rows-1)/2
                 pos = targetRoot.Position + look*5 + right*(col*3) + Vector3.new(0,row*3,0)
+            elseif formationType == "tower" then
+                local base  = math.max(1, math.floor(math.sqrt(totalBots)))
+                local level = math.floor((slotNumber-1)/base)
+                local index = (slotNumber-1)%base
+                pos = targetRoot.Position - look*5 + right*((index-(base-1)/2)*3) + Vector3.new(0,level*4,0)
+            elseif formationType == "dlh" then
+                local stem  = math.floor(totalBots/2)
+                local horiz = totalBots-stem
+                if slotNumber <= stem then
+                    pos = targetRoot.Position - look*(5+(slotNumber-1)*3)
+                else
+                    local idx = slotNumber-stem
+                    pos = targetRoot.Position - look*5 + right*((idx-(horiz-1)/2)*3)
+                end
             elseif formationType == "staircase" then
                 pos = targetRoot.Position + look*(4+(slotNumber-1)*3.5) + Vector3.new(0,(slotNumber-1)*2-0.5,0)
+            elseif formationType == "bridge" then
+                pos = targetRoot.Position + look*(6+(slotNumber-1)*6)
             elseif formationType == "bodyguard" then
                 local spots = {{-1,-1},{1,-1},{-1,1},{1,1}}
                 local s = spots[((slotNumber-1)%4)+1]
@@ -3557,11 +3647,14 @@ function main(allowedUsername, slotNumber)
             for _, part in ipairs(myChar:GetDescendants()) do
                 if part:IsA("BasePart") then part.CanCollide = false end
             end
-            -- perfectly round ring: every bot same radius, evenly spaced by its ordered slot
-            local idx, cnt = formationSlot()
-            local slotOffset = 2*math.pi*(idx-1)/math.max(cnt, 1)
+            local slotOffset
+            if totalBots >= 2 and slotNumber <= totalBots then
+                slotOffset = 2*math.pi*(slotNumber-1)/totalBots
+            else
+                slotOffset = (slotNumber-1)*2.39996323
+            end
             local ang    = slotOffset + orbitAngle + orbitSpeed*workspace:GetServerTimeNow()
-            local radius = math.max(ORBIT_DISTANCE, cnt*0.8)
+            local radius = ORBIT_DISTANCE + ((slotNumber-1)%3)*2.5
             local newPos = targetRoot.CFrame * Vector3.new(math.cos(ang)*radius, 0, math.sin(ang)*radius)
             myRoot.CFrame = CFrame.lookAt(newPos, targetRoot.Position)
             disableAnimations_g()
@@ -3731,13 +3824,6 @@ function main(allowedUsername, slotNumber)
         end
     end)
 
-    local function getSignIndex()
-        -- works for any bot, named in BOT_NAMES or not: uses the same slot logic
-        -- as the formations (your own slot/total if set with !bots, else BOT_NAMES roster)
-        local idx = formationSlot()
-        return idx
-    end
-
     local DANCES = {
         [1] = "110064349530772", [2] = "98603994713783",  [3] = "125154823571632", [4] = "126672040102655",
         [5] = "70518511320238",  [6] = "75633408126191",  [7] = "119506257231244",
@@ -3814,10 +3900,10 @@ function main(allowedUsername, slotNumber)
         addLogEntry("[Dance] "..n.." failed (R6 rig, or this emote can't be used in this game)")
     end
 
-    local commandNames = "say loopsay stoploop dall adall stopadall silent hide stophide reset rejoin antiafk antilag antilagmax memorysavingmode antigrief griefset grief anticlone stopform line circle orbit lineup star wall staircase bodyguard dance dancelist stopdance R6 spydebug follow stopmove tp mod removemod cmds bots botscheck mb raidcalc orbitspeed prefix animations msgcmds msgcheck msg logs logmode sign autoclicker autobuild deletesave save load hub music stopmusic blacklist unblacklist unload shutdown"
+    local commandNames = "say loopsay stoploop dall adall stopadall silent hide stophide reset rejoin antiafk antilag antigrief griefset anticlone form stopform line circle orbit lineup star wall tower dlh staircase bridge bodyguard dance dancelist stopdance R6 spydebug follow stopmove tp mod removemod alert credits cmds bots botscheck orbitspeed animations msg logmode autoclicker autobuild deletesave save hub music stopmusic blacklist unblacklist unload shutdown"
 
-    local formNames     = {line=true,circle=true,lineup=true,star=true,wall=true,staircase=true,bodyguard=true}
-    local announceForms = {wall=true,staircase=true,bodyguard=true}
+    local formNames     = {line=true,circle=true,lineup=true,star=true,wall=true,tower=true,dlh=true,staircase=true,bridge=true,bodyguard=true}
+    local announceForms = {wall=true,tower=true,dlh=true,staircase=true,bridge=true,bodyguard=true}
 
     local function handleFormation(sender, formType, argsText, announce)
         local follow, inplace, tgtText = false, false, nil
@@ -3906,9 +3992,6 @@ function main(allowedUsername, slotNumber)
             doUnload()
             sendChat("Unloaded")
 
-        elseif name == "logs" then
-            if sender ~= LocalPlayer then toggleLogs() end
-
         elseif name == "logmode" then
             if lowerArgs == "cmds" or lowerArgs == "all" then
                 spyMode = lowerArgs
@@ -3926,13 +4009,6 @@ function main(allowedUsername, slotNumber)
                 for _, obj in ipairs(workspace:GetDescendants()) do
                     if obj:IsA("Model") and looksLikeClone(obj) then queueClone(obj) end
                 end
-            end
-
-        elseif name == "sign" then
-            local word = lowerArgs:gsub("%s+","")
-            if word ~= "" then
-                local letter = word:sub(getSignIndex(), getSignIndex())
-                sendChat(LETTER_DECALS[letter] and tostring(LETTER_DECALS[letter]) or ".")
             end
 
         elseif name == "rejoin" then
@@ -3964,6 +4040,14 @@ function main(allowedUsername, slotNumber)
 
         elseif name == "stopform" or name == "stopmove" then
             stopAllMovement(); restoreMap()
+
+        elseif name == "form" then
+            local first, rest = rawArgs:match("^(%S+)%s*(.*)$")
+            if first and formNames[first:lower()] then
+                handleFormation(sender, first:lower(), rest, true)
+            elseif not first then
+                startFormation(sender, "line", false, false)
+            end
 
         elseif formNames[name] then
             handleFormation(sender, name, rawArgs, announceForms[name])
@@ -4011,6 +4095,12 @@ function main(allowedUsername, slotNumber)
 
         elseif name == "silent" then silentMode = not silentMode
 
+        elseif name == "alert" then
+            sendAlert(rawArgs ~= "" and rawArgs or ("Alert! "..sender.DisplayName.." requests your attention!"))
+
+        elseif name == "credits" then
+            sendChat("Kokuware - made by Kokushibo")
+
         elseif name == "dall" then
             local tgt = getTarget(rawArgs ~= "" and rawArgs or sender.Name)
             local t   = getOwnTime()
@@ -4031,17 +4121,6 @@ function main(allowedUsername, slotNumber)
 
         elseif name == "botscheck" then sendChat(autoMatchMsg)
 
-        elseif name == "mb" then
-            if rawArgs ~= "" then autoMatchMsg = rawArgs; sendChat("Auto-match message set to: "..rawArgs)
-            else autoMatchMsg = "°"; sendChat("Auto-match message reset to °") end
-
-        elseif name == "raidcalc" then
-            local t       = getOwnTime()
-            local needed  = math.max(0, 1000-(t and t.Value or 0))
-            local seconds = math.ceil(needed/(totalBots+1))
-            sendChat(("RaidCalc: %d minutes and %d seconds to reach 1000 time with %d total players."):format(
-                math.floor(seconds/60), seconds%60, totalBots+1))
-
         elseif name == "orbitspeed" then
             local n = tonumber(rawArgs)
             if n and n ~= 0 then
@@ -4050,9 +4129,6 @@ function main(allowedUsername, slotNumber)
                 orbitSpeed = n
             end
             if messageToggles.orbitspeed then sendChat("orbitspeed set to ("..orbitSpeed..")") end
-
-        elseif name == "prefix" then
-            sendChat("Prefix is locked to !")
 
         elseif name == "antiafk" then
             pcall(function() loadstring(game:HttpGet("https://rawscripts.net/raw/Universal-Script-ANTI-AFK-by-gun-265109"))() end)
@@ -4070,27 +4146,6 @@ function main(allowedUsername, slotNumber)
                 K.AntiLag.on(a == "max")
                 if messageToggles.antilag then sendChat("Anti-lag on"..(a == "max" and " (max)" or "")) end
             end
-
-        elseif name == "antilagmax" then
-            K.AntiLag.on(true)
-            if messageToggles.antilag then sendChat("Anti-lag on (max)") end
-
-        elseif name == "memorysavingmode" then
-            local a, b = lowerArgs:match("^(%S+)%s*(%S*)")
-            if a == "off" then
-                K.MemSave.off()
-                sendChat("Memory saving mode off")
-            elseif a == "fps" or tonumber(a) then
-                K.MemSave.on(tonumber(a) or tonumber(b))
-                K.MemSave.setFps(tonumber(a) or tonumber(b))
-                sendChat("Memory saving mode on (fps cap "..K.MemSave.fps..")")
-            else
-                K.MemSave.on(tonumber(b))
-                sendChat("Memory saving mode on (fps cap "..K.MemSave.fps..")")
-            end
-
-        elseif name == "grief" then
-            K.gui.grief()
 
         elseif name == "antigrief" then
             if lowerArgs == "off" then
@@ -4154,16 +4209,7 @@ function main(allowedUsername, slotNumber)
                 end
             end)
 
-        elseif name == "msgcmds" then
-            sendChat("Usage: !msg <type> on/off | Types: loading, orbitspeed, formation, antiafk, antilag")
-
-        elseif name == "msgcheck" then
-            for k in pairs(defaultMessages) do
-                sendChat(k.." | "..(messageToggles[k] and "on" or "off"))
-                task.wait(0.2)
-            end
-
-        elseif name == "msg" then
+                elseif name == "msg" then
             local a, b = rawArgs:match("^(%S+)%s+(%S+)$")
             a, b = a and a:lower(), b and b:lower()
             if a and defaultMessages[a] ~= nil and (b == "on" or b == "off") then
@@ -4221,7 +4267,7 @@ function main(allowedUsername, slotNumber)
                 addLogEntry("[AutoBuild] use !save <name>, !load <name>, !autobuild=true / !autobuild=false, !deletesave <name>")
             end
 
-        elseif name == "save" or name == "setname" or name == "load" or name == "deletesave" or name == "hub" or name == "blacklist"
+        elseif name == "save" or name == "setname" or name == "deletesave" or name == "hub" or name == "blacklist"
             or name == "unblacklist" or name == "music" or name == "stopmusic" then
             -- handled by the hub addon at the bottom of this file
 
@@ -4317,19 +4363,331 @@ task.spawn(function()
     end
 end)
 
-
--- =====================================================================
--- ALT CONTROL: !save / !setname / !load / !deletesave / !delete save <n> / !loadallsaves / !ghtest
---              !autobuild=true / !autobuild=false   (every bot builds its own slice)
--- =====================================================================
+-- ============================================================================
+-- KOKUWARE HUB ADDON  |  made by Kokushibo
+-- PASTE THIS AT THE VERY BOTTOM of your Kokuware script (after the last `end)`).
+-- Adds: purple/blue squircle hub GUI, blacklist panel, extra antis, music player,
+--       !save / !load commands, auto anti-lag, tamper warning + self-destruct.
+-- ============================================================================
+-- Wrapped in its own function so it can't hit Luau's 200-local limit of the main script,
+-- and any error shows on screen instead of silently doing nothing.
 xpcall(function()
     local myRun = _G.KokuwareRunId
+    local _ok, _cg = pcall(function() return game:GetService("CoreGui") end)
+    local guiParent = guiParent or ((_ok and _cg) or game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui"))
+    local TweenService = TweenService or game:GetService("TweenService")
+    local UIS = UIS or game:GetService("UserInputService")
+    local RunService = RunService or game:GetService("RunService")
     local Players = Players or game:GetService("Players")
     local LocalPlayer = LocalPlayer or Players.LocalPlayer
-    local TextChatService = TextChatService or game:GetService("TextChatService")
-    local HttpService = HttpService or game:GetService("HttpService")
+    local K = K or {}
     local notify = notify or function() end
-    local seen = {}
+
+    -- ---------- SETTINGS YOU CAN EDIT ----------
+    local LOGO_ID    = ""                       -- upload your logo as a Decal on create.roblox.com, paste "rbxassetid://123456"
+    local TOGGLE_KEY = Enum.KeyCode.RightShift  -- show/hide the hub
+    local AUTO_MUSIC = true                     -- start a random song from PLAYLIST when the script loads
+    local HUB_FILE   = "kokuware_hub_blacklist.dat"
+    local BL_ADMINS  = {"Ronaldoisthegoat2023", "Spikeymat"}   -- these accounts can open the Blacklist tab / use !blacklist
+    local MUSIC_FILE = "kokuware_hub_music.dat" -- songs you add in the Music tab are saved here
+
+    -- Put REAL audio IDs here (numbers only). id = 0 means "not set yet".
+    -- Roblox only plays audio your account is allowed to use, so use IDs you know work.
+    -- Add your boombox IDs as extra lines, e.g. {name = "My song", id = 123456789},
+    local PLAYLIST = {
+        {name = "Shinzou wo Sasageyo (AOT)",  id = 0},
+        {name = "Guren no Yumiya (AOT)",      id = 0},
+        {name = "Pickanle (JJK)",             id = 0},
+        {name = "Aizo",                       id = 128857183932211},
+        {name = "The Long Faces",             id = 120534517493665},
+        {name = "The World (Death Note)",     id = 0},
+        {name = "Blue Bird (Naruto)",         id = 0},
+        {name = "Gurenge (Demon Slayer)",     id = 0},
+    }
+    -- --------------------------------------------
+    -- load songs you added in the Music tab (saved as name|id per line)
+    pcall(function()
+        if isfile and isfile(MUSIC_FILE) then
+            for line in readfile(MUSIC_FILE):gmatch("[^\r\n]+") do
+                local nm, id = line:match("^(.-)|(%d+)$")
+                if nm and id then PLAYLIST[#PLAYLIST + 1] = {name = nm, id = tonumber(id), saved = true} end
+            end
+        end
+    end)
+    local function saveMusic()
+        local out = {}
+        for _, s in ipairs(PLAYLIST) do
+            if s.saved then out[#out + 1] = s.name .. "|" .. tostring(s.id) end
+        end
+        pcall(function() if writefile then writefile(MUSIC_FILE, table.concat(out, "\n")) end end)
+    end
+
+    local PURPLE = Color3.fromRGB(104, 80, 235)
+    local BLUE   = Color3.fromRGB(60, 120, 240)
+    local BG     = Color3.fromRGB(18, 14, 38)
+    local PANEL  = Color3.fromRGB(34, 27, 72)
+    local LINEC  = Color3.fromRGB(130, 110, 245)
+    local TXT    = Color3.fromRGB(242, 240, 255)
+    local MUTEC  = Color3.fromRGB(176, 166, 220)
+
+    local SoundService = game:GetService("SoundService")
+    local VirtualUser  = game:GetService("VirtualUser")
+
+    local function mk(class, props, parent)
+        local o = Instance.new(class)
+        for k, v in pairs(props or {}) do o[k] = v end
+        if parent then o.Parent = parent end
+        return o
+    end
+    local function round(o, r) return mk("UICorner", {CornerRadius = UDim.new(0, r or 12)}, o) end
+    local function stroke(o, t, tr)
+        return mk("UIStroke", {Color = LINEC, Thickness = t or 1.5, Transparency = tr or 0.35,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, o)
+    end
+    local function tween(o, t, props)
+        local tw = TweenService:Create(o, TweenInfo.new(t, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props)
+        tw:Play()
+        return tw
+    end
+
+    -- remove an old hub if the script is re-executed
+    do
+        local old = guiParent:FindFirstChild("KokuHub")
+        if old then pcall(function() old:Destroy() end) end
+    end
+
+    -- =====================================================================
+    -- BLACKLIST (local list, saved to a file, merged into K.Access)
+    -- =====================================================================
+    local blSet = {}
+    local function loadBl()
+        pcall(function()
+            if isfile and isfile(HUB_FILE) then
+                for line in readfile(HUB_FILE):gmatch("[^\r\n]+") do
+                    local n = line:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+                    if n ~= "" then blSet[n] = true end
+                end
+            end
+        end)
+    end
+    local function saveBl()
+        local t = {}
+        for n in pairs(blSet) do t[#t + 1] = n end
+        table.sort(t)
+        pcall(function() if writefile then writefile(HUB_FILE, table.concat(t, "\n")) end end)
+    end
+    local function applyBl()
+        for n in pairs(blSet) do
+            K.Access.blacklist[tonumber(n) or n] = true
+        end
+    end
+    loadBl()
+    applyBl()
+    -- the access.json refresh replaces the blacklist every 60s, so re-apply ours after each refresh
+    local origRefresh = K.Access.refresh
+    K.Access.refresh = function(...)
+        local r = origRefresh(...)
+        applyBl()
+        return r
+    end
+
+    local function isPermName(n)
+        for _, v in ipairs(PERM_OWNERS) do
+            if tostring(v):lower() == n then return true end
+        end
+        return false
+    end
+
+    local blRebuild
+    local function isAdmin(name)
+        local n = tostring(name or ""):lower()
+        for _, a in ipairs(BL_ADMINS) do
+            if a:lower() == n then return true end
+        end
+        return false
+    end
+    local function blAdd(text, by)
+        if not isAdmin(by) then return false, "Only " .. table.concat(BL_ADMINS, " / ") .. " can blacklist" end
+        local n = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+        if n == "" then return false, "Type a username or user ID" end
+        local found
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p.Name:lower() == n or p.DisplayName:lower() == n or p.Name:lower():sub(1, #n) == n then found = p; break end
+        end
+        if found then
+            if K.Access.isPermOwner(found) or isAdmin(found.Name) then return false, "Can't blacklist an owner/admin" end
+            n = found.Name:lower()
+            blSet[tostring(found.UserId)] = true
+        elseif isPermName(n) or isAdmin(n) then
+            return false, "Can't blacklist an owner/admin"
+        end
+        blSet[n] = true
+        saveBl(); applyBl()
+        if blRebuild then blRebuild() end
+        if found == LocalPlayer and K.unload then
+            notify("Kokuware", "You were blacklisted.", 6)
+            task.defer(K.unload)
+        end
+        return true, "Blacklisted " .. n
+    end
+    local function blRemove(n, by)
+        if not isAdmin(by) then return end
+        n = tostring(n):lower()
+        blSet[n] = nil
+        K.Access.blacklist[tonumber(n) or n] = nil
+        saveBl()
+        if blRebuild then blRebuild() end
+    end
+
+    -- =====================================================================
+    -- EXTRA ANTIS
+    -- =====================================================================
+    local antis = {fling = false, void = false, afk = true, clone = false, drag = false, bang = false}
+    local lastSafe
+    local BODY_MOVERS = {BodyVelocity = true, BodyPosition = true, BodyGyro = true, BodyForce = true,
+        BodyThrust = true, BodyAngularVelocity = true, RocketPropulsion = true}
+
+    local function trusted(plr)
+        if K.Access.isPermOwner(plr) or K.Access.isApproved(plr) then return true end
+        local owner = getActiveUsername()
+        return owner ~= nil and plr.Name:lower() == owner:lower()
+    end
+
+    -- Anti-Bang: if someone untrusted sticks to you for 1.5s, you get moved away
+    task.spawn(function()
+        local timers = {}
+        while _G.KokuwareRunId == myRun and not _G.KokuwareUnloaded do
+            task.wait(0.25)
+            local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if antis.bang and hrp then
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    if plr ~= LocalPlayer and not trusted(plr) then
+                        local other = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+                        if other and (other.Position - hrp.Position).Magnitude < 3.5 then
+                            timers[plr] = (timers[plr] or 0) + 0.25
+                            if timers[plr] >= 1.5 then
+                                timers[plr] = 0
+                                local away = hrp.Position - other.Position
+                                away = (away.Magnitude > 0.1) and away.Unit or Vector3.new(1, 0, 0)
+                                hrp.CFrame = hrp.CFrame + away * 18 + Vector3.new(0, 2, 0)
+                                notify("Kokuware", "Anti-Bang moved you away from " .. plr.Name, 3)
+                            end
+                        else
+                            timers[plr] = 0
+                        end
+                    end
+                end
+            end
+        end
+    end)
+
+    LocalPlayer.Idled:Connect(function()
+        if antis.afk then
+            pcall(function()
+                VirtualUser:CaptureController()
+                VirtualUser:ClickButton2(Vector2.new())
+            end)
+        end
+    end)
+
+    local hbConn = RunService.Heartbeat:Connect(function()
+        local ch = LocalPlayer.Character
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        if hrp.Position.Y > 0 then lastSafe = hrp.CFrame end
+        if antis.fling then
+            if hrp.AssemblyLinearVelocity.Magnitude > 300 or hrp.AssemblyAngularVelocity.Magnitude > 100 then
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+            end
+        end
+        if antis.drag then
+            for _, d in ipairs(hrp:GetChildren()) do
+                if BODY_MOVERS[d.ClassName] then pcall(function() d:Destroy() end) end
+            end
+            if hrp.AssemblyLinearVelocity.Magnitude > 100 then
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+            end
+        end
+        if antis.void and hrp.Position.Y < -200 and lastSafe then
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.CFrame = lastSafe + Vector3.new(0, 5, 0)
+        end
+    end)
+
+    local function runCmd(text)
+        local h = _G.KokuwareCmdHook
+        if h then
+            pcall(h, LocalPlayer, text)
+        else
+            notify("Kokuware", "Bot isn't started yet - set your username and slot first.", 4)
+        end
+    end
+
+    -- =====================================================================
+    -- MUSIC
+    -- =====================================================================
+    local snd = mk("Sound", {Name = "KokuMusic", Volume = 0.6}, SoundService)
+    local nowLbl
+    local autoplay = AUTO_MUSIC
+    local function playable()
+        local t = {}
+        for i, s in ipairs(PLAYLIST) do
+            if s.id and s.id ~= 0 then t[#t + 1] = i end
+        end
+        return t
+    end
+    local function playIndex(i)
+        local s = PLAYLIST[i]
+        if not s then return end
+        if not s.id or s.id == 0 then
+            notify("Kokuware Music", s.name .. " has no audio ID yet - add it to PLAYLIST in the script.", 5)
+            return
+        end
+        snd:Stop()
+        snd.SoundId = "rbxassetid://" .. tostring(s.id)
+        snd:Play()
+        if nowLbl then nowLbl.Text = "Now playing: " .. s.name end
+    end
+    local function playRandom()
+        local list = playable()
+        if #list == 0 then return end
+        playIndex(list[math.random(1, #list)])
+    end
+    local function stopMusic()
+        snd:Stop()
+        if nowLbl then nowLbl.Text = "Now playing: nothing" end
+    end
+    snd.Ended:Connect(function()
+        if autoplay and not _G.KokuwareUnloaded then playRandom() end
+    end)
+
+    -- =====================================================================
+    -- !save / !load COMMANDS
+    -- =====================================================================
+    local function doSave(name, mode)
+        name = tostring(name or ""):gsub("[^%w_%-]", "")
+        if name == "" then return false, "Give it a name, e.g. !save city" end
+        name = name:sub(1, 1):upper() .. name:sub(2)
+        local bricks = K.Build.collect(mode == "You" and "You" or "All")
+        if #bricks == 0 then return false, "Nothing to save - no bricks found" end
+        if K.Build.saveFile(name, K.Build.exportJSON(bricks)) then
+            addLogEntry("[Save] saved " .. name .. " (" .. #bricks .. " blocks)")
+            return true, "Saved " .. name .. " (" .. #bricks .. " blocks)"
+        end
+        return false, "Couldn't write the file (executor needs writefile)"
+    end
+    local function doLoad(name)
+        name = tostring(name or ""):gsub("[^%w_%-]", "")
+        if name == "" then return false, "Give it a name, e.g. !load city" end
+        local n, err = K.Build.loadFile(name)
+        if n then
+            addLogEntry("[Load] loaded " .. name .. " (" .. n .. " blocks) - say !autobuild start")
+            return true, "Loaded " .. name .. " (" .. n .. " blocks)"
+        end
+        return false, tostring(err)
+    end
 
     local function allowed(plr)
         if not plr then return false end
@@ -4421,11 +4779,11 @@ xpcall(function()
     -- ---------- GitHub storage (so saves survive the executor being wiped/revoked) ----------
     -- Reading needs NO token (the repo is public). Saving/deleting needs a token, kept ONLY on the device in
     -- Kokuware_builds/github_token.txt (paste it in the Setup tab). Never put the token inside this script.
-    local GH_API     = "https://api.github.com/repos/yournameoriginalshorts-tech/Kokuware.IoI/contents/Egorbuilds%21"
+    local GH_API     = "https://api.github.com/repos/yournameoriginalshorts-tech/Kokuware.IoI/contents/Autobuild.json"
     local TOKEN_FILE = BUILD_DIR .. "/github_token.txt"
-    local HARDCODED_TOKEN = ""   -- leave EMPTY in the public file. Paste your token in the hub Setup tab instead (or here, in a private local copy only).
+    local HARDCODED_TOKEN = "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"   -- leave EMPTY in the public file. Paste your token in the hub Setup tab instead (or here, in a private local copy only).
     local function readToken()
-        if HARDCODED_TOKEN ~= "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" then return (HARDCODED_TOKEN:gsub("%s+", "")) end
+        if HARDCODED_TOKEN ~= "" then return (HARDCODED_TOKEN:gsub("%s+", "")) end
         local ok, t = pcall(function() return isfile and isfile(TOKEN_FILE) and readfile(TOKEN_FILE) end)
         if ok and type(t) == "string" then
             t = t:gsub("%s+", "")
@@ -4537,7 +4895,7 @@ xpcall(function()
             elseif res.StatusCode ~= 404 then
                 return false, "GitHub error " .. ghWhy(res)
             end
-            if sha and remote == nil then return false, "couldn't read Egorbuilds!, not overwriting" end
+            if sha and remote == nil then return false, "couldn't read Autobuild.json, not overwriting" end
             remote = remote or {}
             local key = name
             for k in pairs(remote) do
@@ -4788,9 +5146,7 @@ xpcall(function()
         end
     end
 
-
     local function handleChat(plr, text)
-        if _G.KokuwareUnloaded or _G.KokuwareRunId ~= myRun then return end
         if type(text) ~= "string" or not plr then return end
         if plr ~= LocalPlayer then
             local ln = text:match("^%s*([%w_%-]+) loaded%s*$")
@@ -4804,18 +5160,52 @@ xpcall(function()
         if not cmd then return end
         cmd = cmd:lower()
         if cmd ~= "save" and cmd ~= "setname" and cmd ~= "load" and cmd ~= "deletesave" and cmd ~= "delete"
-            and cmd ~= "loadallsaves" and cmd ~= "ghtest" and cmd ~= "bots"
+            and cmd ~= "loadallsaves" and cmd ~= "ghtest" and cmd ~= "bots" and cmd ~= "hub"
+            and cmd ~= "blacklist" and cmd ~= "unblacklist" and cmd ~= "music" and cmd ~= "stopmusic"
             and not (cmd == "autobuild" and args:match("^%s*=")) then return end
         if not allowed(plr) then return end
+        if (cmd == "blacklist" or cmd == "unblacklist") and not isAdmin(plr.Name) then return end
         local key = plr.UserId .. ":" .. text
         local now = os.clock()
         if seen[key] and now - seen[key] < 1.5 then return end
         seen[key] = now
-        if cmd == "bots" then
+        if cmd == "save" or cmd == "setname" or cmd == "load" or cmd == "autobuild" or cmd == "deletesave"
+            or cmd == "delete" or cmd == "loadallsaves" or cmd == "ghtest" then
+            handleAltControl(plr, cmd, args)
+        elseif cmd == "bots" then
             local n = tonumber(args:match("^(%d+)"))
             if n and n >= 1 then botOverride = n end
-        else
-            handleAltControl(plr, cmd, args)
+        elseif cmd == "blacklist" then
+            local ok, msg = blAdd(args, plr.Name)
+            addLogEntry("[Blacklist] " .. msg)
+        elseif cmd == "unblacklist" then
+            blRemove((args or ""):lower(), plr.Name)
+            addLogEntry("[Blacklist] removed " .. tostring(args))
+        elseif cmd == "hub" then
+            if setHubVisible then setHubVisible(not hub.Visible) end
+        elseif cmd == "stopmusic" then
+            stopMusic()
+        elseif cmd == "music" then
+            local a = (args or ""):lower()
+            if a == "" or a == "off" or a == "stop" then
+                stopMusic()
+            elseif a:match("^vol%s*%d+$") then
+                snd.Volume = math.clamp(tonumber(a:match("%d+")), 0, 10) / 5
+            else
+                local id = tonumber(a:match("^%d+$"))
+                local hit
+                for i, s in ipairs(PLAYLIST) do
+                    if s.name:lower():gsub("%s", ""):find(a:gsub("%s", ""), 1, true) then hit = i; break end
+                end
+                if hit then playIndex(hit)
+                elseif id then
+                    PLAYLIST[#PLAYLIST + 1] = {name = "temp " .. id, id = id, temp = true}
+                    playIndex(#PLAYLIST)
+                    table.remove(PLAYLIST, #PLAYLIST)
+                else
+                    addLogEntry("[Music] no track matching '" .. a .. "'")
+                end
+            end
         end
     end
     pcall(function()
@@ -4828,918 +5218,685 @@ xpcall(function()
     local function hookChat(p) p.Chatted:Connect(function(msg) handleChat(p, msg) end) end
     for _, p in ipairs(Players:GetPlayers()) do hookChat(p) end
     Players.PlayerAdded:Connect(hookChat)
-end, function(e) warn("[Kokuware AltControl] " .. tostring(e)); pcall(function() notify("Kokuware", "Alt control autobuild error: " .. tostring(e):sub(1, 90), 8) end) end)
 
--- Kokuware Alt Control: same defaults as the full hub (anti-lag max + memory saving mode on start)
-task.spawn(function()
-    local t0 = os.clock()
-    while not _G.KokuwareCmdHook and os.clock() - t0 < 180 do task.wait(0.5) end
-    if _G.KokuwareUnloaded then return end
-    pcall(K.AntiLag.on, true)
-    pcall(K.MemSave.on)
-end)
--- =====================================================================
--- !rotool  -  chat-based version of the Rotation Tool word builder
---   Same logic as RotateTool_WithGui (dagger rotation cycle, word builder, font),
---   but no GUI: everything is driven from chat, and several bots share the work.
---
---   !rotool <word>          -> bots build <word> (gets the kit with ;Bkit me if missing)
---   !rotool  / !rogear      -> every bot gets 7 Daggers of Shattered Dimensions
---   !rocolor <RRGGBB>       -> word color (hex, default FFFFFF)
---   !rosize  <1-4>          -> stroke thickness in studs (default 2)
---   !rogap   <1-4>          -> empty space between letters (default 2)
---   !rostop                 -> stop a running build
---   !rostatus               -> bot reports tools / daggers
---   !robots [names|auto]    -> show / set which players are the bots
--- =====================================================================
-xpcall(function()
-    local myRun = _G.KokuwareRunId
+    -- =====================================================================
+    -- HUB GUI
+    -- =====================================================================
+    local gui = mk("ScreenGui", {Name = "KokuHub", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Global}, guiParent)
 
-    local Players         = game:GetService("Players")
-    local RunService      = game:GetService("RunService")
-    local TextChatService = game:GetService("TextChatService")
-    local LocalPlayer     = Players.LocalPlayer
+    hub = mk("Frame", {Name = "Hub", Size = UDim2.fromOffset(500, 340), AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundColor3 = BG, BorderSizePixel = 0, ClipsDescendants = true}, gui)
+    round(hub, 22); stroke(hub, 2, 0.15)
+    mk("UIGradient", {Color = ColorSequence.new(Color3.fromRGB(26, 18, 60), Color3.fromRGB(14, 20, 52)), Rotation = 60}, hub)
+    hubScale = mk("UIScale", {Scale = 0.85}, hub)
 
-    -- bots = players whose username/display name contains this text (lowercase).
-    -- Override in chat with  !robots name1 name2 ...   (or !robots auto)
-    local BOT_MATCH = "kokuware"
-    -- extra account names allowed to command the bots (lowercase)
-    local OWNERS = {"ronaldoisthegoat2023", "kokushibo"}
-    local KIT_WAIT = 12      -- MAX seconds to wait for the kit after ";Bkit me" (starts instantly once it's there)
-    local DAGGER_COUNT = 7
-
-    -- ---- state ----
-    local roColor     = Color3.new(1, 1, 1)
-    local roSize      = 2
-    local roGap       = 2      -- empty units between letters (1-4); each unit = stroke size in studs
-    local busy        = false
-    local wordStop    = false
-    local gettingGear = false
-    local kitWaiting  = false
-
-    -- ---- safe wrappers around Kokuware functions ----
-    local function log(msg)
-        print("[RoTool] " .. tostring(msg))
-        if type(addLogEntry) == "function" then pcall(addLogEntry, "[RoTool] " .. tostring(msg)) end
+    -- title bar
+    local bar = mk("Frame", {Size = UDim2.new(1, 0, 0, 44), BackgroundTransparency = 1}, hub)
+    local logo = mk("Frame", {Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(12, 7), BackgroundColor3 = PURPLE, BorderSizePixel = 0}, bar)
+    round(logo, 10)
+    -- crescent moon drawn from two circles (no Roblox asset needed)
+    local function crescent(parent, d, bg)
+        local moon = mk("Frame", {Size = UDim2.fromOffset(d, d), Position = UDim2.new(0.5, -d / 2, 0.5, -d / 2),
+            BackgroundColor3 = Color3.fromRGB(240, 236, 255), BorderSizePixel = 0, ZIndex = 5}, parent)
+        round(moon, d)
+        local cut = mk("Frame", {Size = UDim2.fromOffset(d * 0.8, d * 0.8),
+            Position = UDim2.new(0.5, -d / 2 + d * 0.3, 0.5, -d / 2 - d * 0.06),
+            BackgroundColor3 = bg, BorderSizePixel = 0, ZIndex = 6}, parent)
+        round(cut, d)
     end
+    if LOGO_ID ~= "" then
+        mk("ImageLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = LOGO_ID, ScaleType = Enum.ScaleType.Fit}, logo)
+    else
+        crescent(logo, 20, PURPLE)
+    end
+    mk("TextLabel", {Size = UDim2.fromOffset(200, 18), Position = UDim2.fromOffset(50, 6), BackgroundTransparency = 1,
+        Text = "KOKUWARE", Font = Enum.Font.GothamBlack, TextSize = 16, TextColor3 = TXT, TextXAlignment = Enum.TextXAlignment.Left}, bar)
+    mk("TextLabel", {Size = UDim2.fromOffset(200, 14), Position = UDim2.fromOffset(50, 24), BackgroundTransparency = 1,
+        Text = "made by Kokushibo", Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = MUTEC, TextXAlignment = Enum.TextXAlignment.Left}, bar)
+    local closeB = mk("TextButton", {Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, -38, 0, 8), BackgroundColor3 = PANEL,
+        Text = "X", Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = TXT, AutoButtonColor = false, BorderSizePixel = 0}, bar)
+    round(closeB, 9); stroke(closeB, 1)
 
-    local function say(msg)
-        msg = tostring(msg)
-        if type(sendRaw) == "function" then
-            local ok = pcall(sendRaw, msg)
-            if ok then return end
-        end
-        pcall(function()
-            if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
-                local chans = TextChatService:FindFirstChild("TextChannels")
-                local gen = chans and chans:FindFirstChild("RBXGeneral")
-                if gen then gen:SendAsync(msg) end
-            else
-                game:GetService("ReplicatedStorage").DefaultChatSystemChatEvents.SayMessageRequest:FireServer(msg, "All")
+    -- drag
+    do
+        local dragging, ds, sp
+        bar.InputBegan:Connect(function(i)
+            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+                dragging, ds, sp = true, i.Position, hub.Position
             end
+        end)
+        UIS.InputChanged:Connect(function(i)
+            if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+                local d = i.Position - ds
+                hub.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
+            end
+        end)
+        UIS.InputEnded:Connect(function(i)
+            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
         end)
     end
 
-    local function isStale()
-        if _G.KokuwareUnloaded then return true end
-        if myRun ~= nil and _G.KokuwareRunId ~= myRun then return true end
-        return false
+    -- sidebar + content
+    local side = mk("Frame", {Size = UDim2.new(0, 112, 1, -56), Position = UDim2.fromOffset(10, 48), BackgroundColor3 = PANEL, BorderSizePixel = 0}, hub)
+    round(side, 14)
+    mk("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, side)
+    mk("UIPadding", {PaddingTop = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, side)
+    local content = mk("Frame", {Size = UDim2.new(1, -136, 1, -56), Position = UDim2.fromOffset(126, 48), BackgroundTransparency = 1,
+        ClipsDescendants = true}, hub)
+
+    local pages, tabBtns, current = {}, {}, nil
+
+    local function newPage(name)
+        local p = mk("ScrollingFrame", {Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+            ScrollBarThickness = 3, ScrollBarImageColor3 = LINEC, CanvasSize = UDim2.new(),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false}, content)
+        mk("UIListLayout", {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder}, p)
+        mk("UIPadding", {PaddingTop = UDim.new(0, 2), PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8)}, p)
+        pages[name] = p
+        return p
     end
 
-    local function isAllowed(plr)
-        if plr == LocalPlayer then return true end
-        local ok, res = pcall(function() return K and K.Access and K.Access.isPermOwner(plr) end)
-        if ok and res then return true end
-        local ok2, owner = pcall(function() return getActiveUsername and getActiveUsername() end)
-        if ok2 and owner and plr.Name:lower() == tostring(owner):lower() then return true end
-        local n = plr.Name:lower()
-        for _, o in ipairs(OWNERS) do if n == o then return true end end
-        return false
-    end
-
-    -- chat replacements for the GUI's status line / notifications
-    local function setStatus(t) end
-    local function notify(message, duration, ttl)
-        log(tostring(ttl or "Rotation Tool") .. ": " .. tostring(message))
-    end
-
-    -- ======================= HELPERS (same as the GUI tool) =======================
-    local function hastool(name)
-        local ch = LocalPlayer.Character
-        local bp = LocalPlayer:FindFirstChild("Backpack")
-        return (ch and ch:FindFirstChild(name)) or (bp and bp:FindFirstChild(name))
-    end
-
-    local function refreshtool(name)
-        local ch, bp = LocalPlayer.Character, LocalPlayer:FindFirstChild("Backpack")
-        if not (name and ch and bp) then return false end
-        if ch:FindFirstChild(name) then return false end
-        local item = bp:FindFirstChild(name)
-        if not item then return false end
-        item.Parent = ch
-        while item.Parent == ch do
-            item.Parent = bp
-            task.wait()
-        end
-        return true
-    end
-
-    local function equiptool(name, equip)
-        local ch, bp = LocalPlayer.Character, LocalPlayer:FindFirstChild("Backpack")
-        if not (name and ch and bp) then return false end
-        if equip then
-            if ch:FindFirstChild(name) then return false end
-            local item = bp:FindFirstChild(name)
-            if not item then return false end
-            item.Parent = ch
-            return true
-        else
-            local item = ch:FindFirstChild(name)
-            if not item then return false end
-            item.Parent = bp
-            return true
-        end
-    end
-
-    local function gethrppos()
-        local ch = LocalPlayer.Character
-        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
-        return hrp and hrp.Position or Vector3.zero
-    end
-
-    local function toolEvent(name)
-        for _, loc in ipairs({LocalPlayer.Character, LocalPlayer:FindFirstChild("Backpack")}) do
-            if loc then
-                for _, item in ipairs(loc:GetChildren()) do
-                    if item:IsA("Tool") and item.Name == name then
-                        local scr = item:FindFirstChild("Script", true)
-                        local ev = (scr and scr:FindFirstChild("Event")) or item:FindFirstChild("Event", true)
-                        if ev then return ev, item end
-                    end
-                end
+    local function switchTab(name)
+        if current == name then return end
+        current = name
+        for n, p in pairs(pages) do
+            if n == name then
+                p.Position = UDim2.new(0, 26, 0, 0)
+                p.Visible = true
+                tween(p, 0.22, {Position = UDim2.new(0, 0, 0, 0)})
+            else
+                p.Visible = false
             end
         end
+        for n, b in pairs(tabBtns) do
+            tween(b, 0.18, {BackgroundColor3 = (n == name) and PURPLE or BG, TextColor3 = (n == name) and TXT or MUTEC})
+        end
     end
 
-    local function usepainttool(block, material)
-        refreshtool("Paint")
-        local paint = hastool("Paint")
-        local scr = paint and paint:FindFirstChild("Script")
-        local event = scr and scr:FindFirstChild("Event")
-        if not event then event = toolEvent("Paint") end
-        if not event then
-            notify("Failed to find Paint Tool Event.")
+    local function addTab(name, order)
+        local b = mk("TextButton", {Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = BG, Text = name, Font = Enum.Font.GothamBold,
+            TextSize = 12, TextColor3 = MUTEC, AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = order}, side)
+        round(b, 10)
+        b.MouseButton1Click:Connect(function() switchTab(name) end)
+        tabBtns[name] = b
+    end
+
+    local function button(parent, text, accent, h)
+        local size = UDim2.new(1, 0, 0, h or 34)
+        local b = mk("TextButton", {Size = size, BackgroundColor3 = accent and PURPLE or PANEL, Text = text, Font = Enum.Font.GothamBold,
+            TextSize = 13, TextColor3 = TXT, AutoButtonColor = false, BorderSizePixel = 0}, parent)
+        round(b, 10)
+        local s = stroke(b, 1, 0.5)
+        b.MouseEnter:Connect(function() tween(s, 0.15, {Transparency = 0}) end)
+        b.MouseLeave:Connect(function() tween(s, 0.15, {Transparency = 0.5}) end)
+        b.MouseButton1Down:Connect(function() tween(b, 0.08, {Size = UDim2.new(1, -6, 0, (h or 34) - 2)}) end)
+        b.MouseButton1Up:Connect(function() tween(b, 0.12, {Size = size}) end)
+        b.MouseLeave:Connect(function() tween(b, 0.12, {Size = size}) end)
+        return b
+    end
+
+    local function label(parent, text, muted, size)
+        return mk("TextLabel", {Size = UDim2.new(1, 0, 0, 16), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = text,
+            Font = Enum.Font.Gotham, TextSize = size or 12, TextColor3 = muted and MUTEC or TXT, TextXAlignment = Enum.TextXAlignment.Left,
+            TextWrapped = true}, parent)
+    end
+
+    local toggleRefreshers = {}
+    local function toggle(parent, text, getState, onChange)
+        local b = button(parent, "", false)
+        local function refresh()
+            local on = getState() and true or false
+            b.Text = text .. "   [" .. (on and "ON" or "OFF") .. "]"
+            tween(b, 0.18, {BackgroundColor3 = on and PURPLE or PANEL})
+        end
+        b.MouseButton1Click:Connect(function()
+            onChange(not getState())
+            refresh()
+        end)
+        table.insert(toggleRefreshers, refresh)
+        refresh()
+        return b
+    end
+    local function refreshToggles() for _, f in ipairs(toggleRefreshers) do pcall(f) end end
+
+    local function inputRow(parent, placeholder, btnText, cb)
+        local r = mk("Frame", {Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1}, parent)
+        local box = mk("TextBox", {Size = UDim2.new(1, -92, 1, 0), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "",
+            PlaceholderText = placeholder, PlaceholderColor3 = MUTEC, TextColor3 = TXT, Font = Enum.Font.Gotham, TextSize = 13,
+            ClearTextOnFocus = false}, r)
+        round(box, 10); stroke(box, 1, 0.5)
+        local b = mk("TextButton", {Size = UDim2.fromOffset(84, 34), Position = UDim2.new(1, -84, 0, 0), BackgroundColor3 = PURPLE, Text = btnText,
+            Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = TXT, AutoButtonColor = false, BorderSizePixel = 0}, r)
+        round(b, 10)
+        b.MouseButton1Click:Connect(function() cb(box.Text, box) end)
+        box.FocusLost:Connect(function(enter) if enter then cb(box.Text, box) end end)
+        return box, r
+    end
+
+    -- ---------- HOME ----------
+    addTab("Home", 1); addTab("Antis", 2); addTab("Bots", 3)
+    if isAdmin(LocalPlayer.Name) then addTab("Blacklist", 4) end   -- tab only exists for BL_ADMIN
+    addTab("Music", 5)
+    addTab("Spy Chat", 6)
+    addTab("Setup", 7)
+
+    local home = newPage("Home")
+    label(home, "Welcome. Tabs on the left. Press RightShift (or say !hub) to hide/show this window.", true)
+    button(home, "Spy Chat", false).MouseButton1Click:Connect(function() switchTab("Spy Chat") end)
+    button(home, "Advanced AutoBuild", false).MouseButton1Click:Connect(function() K.gui.advbuild() end)
+    button(home, "Map Exporter", false).MouseButton1Click:Connect(function() K.gui.mapexport() end)
+    button(home, "Kokuhex", false).MouseButton1Click:Connect(function() K.gui.kokuhex() end)
+    button(home, "Autoclicker", false).MouseButton1Click:Connect(function() K.gui.autoclicker() end)
+    button(home, "Anti-Grief Settings", false).MouseButton1Click:Connect(function() K.gui.grief() end)
+    label(home, "Kokuware Alt Control (only runs when you press Execute)", false, 12)
+    local altCtlBtn
+    altCtlBtn = button(home, "Execute Kokuware Alt Control", true)
+    altCtlBtn.MouseButton1Click:Connect(function()
+        if _G.KokuwareAltControlRan then notify("Kokuware", "Alt Control is already running.", 3); return end
+        local src
+        if ALT_CONTROL_URL ~= "" then
+            local ok, body = pcall(function() return game:HttpGet(ALT_CONTROL_URL) end)
+            if ok and type(body) == "string" and body ~= "" then src = body end
+        end
+        if not src then
+            local ok, body = pcall(function() return isfile and isfile(ALT_CONTROL_FILE) and readfile(ALT_CONTROL_FILE) end)
+            if ok and type(body) == "string" and body ~= "" then src = body end
+        end
+        if not src then
+            notify("Kokuware", "Set ALT_CONTROL_URL or put " .. ALT_CONTROL_FILE .. " in your workspace.", 5)
             return
         end
-        event:FireServer(block, nil, gethrppos(), "material", nil, material, "")
-    end
-
-    local function rotateblock(part, targetCFrame)
-        if part.Anchored then
-            usepainttool(part, "anchor") -- try once to unanchor it
-            local t0 = os.clock()
-            repeat task.wait() until part.Anchored == false or os.clock() - t0 > 4
-            if part.Anchored then
-                notify("Failed to rotate block. Block not unanchored.", 3, "Failed")
-                return false
-            end
-        end
-        part.CanCollide = false
-        local power = 999999
-        local hoverpos = Instance.new("BodyPosition")
-        local hovergyr = Instance.new("BodyGyro")
-        hoverpos.MaxForce = Vector3.new(power, power, power)
-        hoverpos.P = power
-        hoverpos.D = 2500
-        hovergyr.MaxTorque = Vector3.new(power, power, power)
-        hovergyr.P = power
-        hovergyr.D = 6200
-        hoverpos.Position = targetCFrame.Position
-        hovergyr.CFrame = targetCFrame
-        hoverpos.Parent = part
-        hovergyr.Parent = part
-        local t0 = os.clock()
-        repeat task.wait() until part.ReceiveAge == 0 or os.clock() - t0 > 5
-        part.CFrame = targetCFrame
-        task.delay(1, function()
-            hoverpos:Destroy()
-            hovergyr:Destroy()
+        local fn, err = loadstring(src)
+        if not fn then notify("Kokuware", "Alt Control failed to compile: " .. tostring(err):sub(1, 80), 6); return end
+        _G.KokuwareAltControlRan = true
+        task.spawn(function()
+            local ok2, e2 = pcall(fn)
+            if not ok2 then _G.KokuwareAltControlRan = nil; notify("Kokuware", "Alt Control error: " .. tostring(e2):sub(1, 80), 6) end
         end)
-        task.wait(0.3)
-        usepainttool(part, "anchor")
-        task.wait(0.3)
-        part.CanCollide = true
-        return true
-    end
+        notify("Kokuware", "Alt Control executed.", 3)
+    end)
+    button(home, "Unload Kokuware", true).MouseButton1Click:Connect(function()
+        if K.unload then pcall(K.unload) end
+    end)
+    local warn = label(home, "WARNING: modifying or reverse engineering this script will make it self-destruct.", true, 11)
+    warn.TextColor3 = Color3.fromRGB(255, 170, 190)
 
-    -- ---- daggers ----
-    local function isDagger(it)
-        if not it:IsA("Tool") then return false end
-        local n = it.Name:lower():gsub("[%s_%-]", "")
-        return n:find("daggerofshattered", 1, true) ~= nil
-    end
-
-    local function gearReady(GEAR)
-        local h = GEAR:FindFirstChild("Handle")
-        local pt = h and h:FindFirstChild("Particle")
-        return pt and pt:FindFirstChild("Flare")
-    end
-
-    local function allDaggers()
-        local list = {}
-        for _, loc in ipairs({LocalPlayer.Character, LocalPlayer:FindFirstChild("Backpack")}) do
-            if loc then
-                for _, it in ipairs(loc:GetChildren()) do
-                    if isDagger(it) then list[#list + 1] = it end
-                end
-            end
-        end
-        return list
-    end
-
-    -- returns a dagger that is off cooldown (true), or any dagger (false), or nil if you have none.
-    -- (cycles through the daggers so each one gets its turn; a dagger whose cooldown light can't be read counts as ready)
-    local daggerIdx = 0
-    local function pickDagger()
-        local list = allDaggers()
-        local n = #list
-        if n == 0 then return nil, false end
-        for i = 1, n do
-            local d = list[((daggerIdx + i - 1) % n) + 1]
-            local fl = gearReady(d)
-            if (not fl) or fl.Enabled then
-                daggerIdx = (daggerIdx + i) % n
-                return d, true
-            end
-        end
-        return list[1], false
-    end
-
-    local function runRotation(BLOCK, targetCFrame, GEAR)
-        if BLOCK.Anchored then
-            for _ = 1, 3 do -- retry the unanchor if the paint tool didn't take
-                equiptool("Paint", true)
-                usepainttool(BLOCK, "anchor")
-                local t0 = os.clock()
-                repeat task.wait() until BLOCK.Anchored == false or os.clock() - t0 > 4
-                if not BLOCK.Anchored then break end
-            end
-            if BLOCK.Anchored then notify("Couldn't unanchor the block.", 3, "Failed") return false end
-        end
-        local ch = LocalPlayer.Character
-        if ch and GEAR.Parent ~= ch then GEAR.Parent = ch end -- some daggers only fire while held
-        task.wait(0.1)
-        local remote = GEAR:FindFirstChild("Remote")
-        if not remote then return false end
-        remote:FireServer(Enum.KeyCode.Q)
-        equiptool("Paint", true)
-        task.wait(2)
-        usepainttool(BLOCK, "collide")
-        task.wait(0.3)
-        usepainttool(BLOCK, "collide")
-        task.wait(0.3)
-        equiptool("Paint", false)
-        local p
-        do -- the time-stop part can take a moment to appear
-            local t0 = os.clock()
-            repeat
-                p = workspace:FindFirstChild("Part")
-                if p and p:FindFirstChild("TimeStop") then break end
-                p = nil
-                task.wait(0.1)
-            until os.clock() - t0 > 3
-        end
-        if p then
-            local t0 = os.clock()
-            repeat task.wait() until not workspace:FindFirstChild("Part")
-                or not workspace:FindFirstChild("Part"):FindFirstChild("TouchInterest")
-                or os.clock() - t0 > 15
+    -- ---------- ANTIS ----------
+    local antiP = newPage("Antis")
+    toggle(antiP, "Anti-Lag", function() return K.AntiLag.active and not K.AntiLag.max end, function(v)
+        if v then K.AntiLag.on(false) else K.AntiLag.off() end
+    end)
+    toggle(antiP, "Anti-Lag MAX", function() return K.AntiLag.active and K.AntiLag.max end, function(v)
+        if v then K.AntiLag.on(true) else K.AntiLag.off() end
+    end)
+    toggle(antiP, "Anti-Grief", function() return K.AntiGrief.active end, function(v)
+        if v then
+            if not K.AntiGrief.start() then notify("Kokuware", "No Bricks folder in this game.", 4) end
         else
-            notify("Failed to complete rotation.", 3, "Failed")
-            return false
+            K.AntiGrief.stop()
         end
-        return rotateblock(BLOCK, targetCFrame)
+    end)
+    toggle(antiP, "Anti-Clone", function() return antis.clone end, function(v)
+        antis.clone = v
+        runCmd(v and "!anticlone" or "!anticlone off")
+    end)
+    toggle(antiP, "Anti-AFK", function() return antis.afk end, function(v) antis.afk = v end)
+    toggle(antiP, "Anti-Fling", function() return antis.fling end, function(v) antis.fling = v end)
+    toggle(antiP, "Anti-Drag", function() return antis.drag end, function(v) antis.drag = v end)
+    toggle(antiP, "Anti-Bang", function() return antis.bang end, function(v) antis.bang = v end)
+    toggle(antiP, "Anti-Void", function() return antis.void end, function(v) antis.void = v end)
+    label(antiP, "Anti-Fling / Anti-Drag cancel big velocity and body movers, so don't run them with Anti-Clone (it flings clones on purpose). Anti-Bang moves you away from anyone untrusted who sticks to you for 1.5s.", true, 11)
+
+    -- ---------- BOTS ----------
+    local botP = newPage("Bots")
+    label(botP, "Type a name. Save stores EVERY block in the server under that name. Load puts it on every alt, then Autobuild ON - the alts split the work.", true, 11)
+    local nameBox = inputRow(botP, "build name (e.g. city)", "Save", function(text)
+        local n = tostring(text or ""):gsub("[^%w_%-]", "")
+        if n == "" then notify("Kokuware", "Type the build name first.", 3); return end
+        sendRaw("!save " .. n)
+    end)
+    button(botP, "Load on all alts", false).MouseButton1Click:Connect(function()
+        local n = nameBox.Text:gsub("[^%w_%-]", "")
+        if n == "" then notify("Kokuware", "Type the build name first.", 3); return end
+        sendRaw("!load " .. n)
+    end)
+    button(botP, "Delete save", false).MouseButton1Click:Connect(function()
+        local n = nameBox.Text:gsub("[^%w_%-]", "")
+        if n == "" then notify("Kokuware", "Type the build name first.", 3); return end
+        sendRaw("!deletesave " .. n)
+    end)
+    -- ---------- IMPORT TO GITHUB ----------
+    do
+        label(botP, "Import: paste build JSON (or a raw link), name it, then Upload. Saves to GitHub Autobuild.json and this device.", true, 11)
+        local impName = mk("TextBox", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "",
+            PlaceholderText = "save name (e.g. Eren64)", PlaceholderColor3 = MUTEC, TextColor3 = TXT, Font = Enum.Font.Gotham,
+            TextSize = 13, ClearTextOnFocus = false}, botP)
+        round(impName, 10); stroke(impName, 1, 0.5)
+        local impData = mk("TextBox", {Size = UDim2.new(1, 0, 0, 90), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "",
+            PlaceholderText = "paste build JSON or a raw link here", PlaceholderColor3 = MUTEC, TextColor3 = TXT,
+            Font = Enum.Font.Code, TextSize = 11, ClearTextOnFocus = false, MultiLine = true, TextWrapped = true,
+            TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top}, botP)
+        round(impData, 10); stroke(impData, 1, 0.5)
+        local impStatus = label(botP, "", true, 11)
+        local impBusy = false
+        button(botP, "Upload to GitHub Autobuild", true).MouseButton1Click:Connect(function()
+            if impBusy then return end
+            local name = cleanName(impName.Text)
+            if name == "" then impStatus.Text = "Type a save name first"; return end
+            local text = (impData.Text:gsub("^%s+", "")):gsub("%s+$", "")
+            if text == "" then impStatus.Text = "Paste a build or a raw link first"; return end
+            impBusy = true
+            task.spawn(function()
+                if text:sub(1, 4):lower() == "http" then
+                    impStatus.Text = "Downloading..."
+                    local ok, body = pcall(function() return game:HttpGet(text) end)
+                    if not (ok and type(body) == "string" and body ~= "") then
+                        impStatus.Text = "Couldn't download that link"; impBusy = false; return
+                    end
+                    text = body
+                end
+                local n, err = K.Build.load(text)
+                if not n then impStatus.Text = "Not a valid build: " .. tostring(err); impBusy = false; return end
+                impStatus.Text = "Valid build (" .. n .. " blocks). Uploading..."
+                local store = readStore()
+                local k = findKey(store, name)
+                if k then store[k] = nil end
+                store[name] = text
+                writeStore(store)
+                local ok, why = ghPush(name, text)
+                if ok then
+                    impStatus.Text = name .. " uploaded (" .. n .. " blocks). Use !load " .. name
+                    impData.Text = ""
+                    addLogEntry("[Import] " .. name .. " uploaded to GitHub (" .. n .. " blocks)")
+                else
+                    impStatus.Text = "Saved on this device only: " .. tostring(why)
+                end
+                impBusy = false
+            end)
+        end)
+    end
+    button(botP, "Autobuild ON (all alts)", true).MouseButton1Click:Connect(function() sendRaw("!autobuild=true") end)
+    button(botP, "Autobuild OFF (all alts)", false).MouseButton1Click:Connect(function() sendRaw("!autobuild=false") end)
+    label(botP, "Chat: !save <name> (or !save then !setname <name>)  |  !load <name>  |  !autobuild=true / !autobuild=false  |  !deletesave <name>  |  !bots <n> forces the split count. Without a Build kit the alts say which tools are not in inventory.", true, 11)
+
+    -- ---------- BLACKLIST ----------
+    if isAdmin(LocalPlayer.Name) then
+    local blP = newPage("Blacklist")
+    label(blP, "Blacklisted people can't control your bots. Enter a username or user ID.", true, 11)
+    local blStatus
+    inputRow(blP, "username / user id", "Add", function(text, box)
+        local ok, msg = blAdd(text, LocalPlayer.Name)
+        if blStatus then blStatus.Text = msg end
+        if ok then box.Text = "" end
+    end)
+    blStatus = label(blP, "", true, 11)
+    local blList = mk("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1}, blP)
+    mk("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder}, blList)
+    blRebuild = function()
+        for _, c in ipairs(blList:GetChildren()) do
+            if c:IsA("GuiObject") then c:Destroy() end
+        end
+        local names = {}
+        for n in pairs(blSet) do names[#names + 1] = n end
+        table.sort(names)
+        for _, n in ipairs(names) do
+            local b = button(blList, n .. "     (tap to remove)", false, 28)
+            b.TextSize = 12
+            b.MouseButton1Click:Connect(function() blRemove(n, LocalPlayer.Name) end)
+        end
+    end
+    blRebuild()
+    label(blP, "Chat version (also hits every bot): !blacklist <name>  /  !unblacklist <name>", true, 11)
     end
 
-    -- ======================= WORD BUILDER =======================
-    local FONT = {
-        A = {{0,0,1.5,5},{1.5,5,3,0},{0.75,2,2.25,2}},
-        B = {{0,0,0,5},{0,5,3,5},{0,2.5,3,2.5},{0,0,3,0},{3,0,3,2.5},{3,2.5,3,5}},
-        C = {{0,0,0,5},{0,5,3,5},{0,0,3,0}},
-        D = {{0,0,0,5},{0,5,2,5},{0,0,2,0},{2,5,3,3.5},{2,0,3,1.5},{3,1.5,3,3.5}},
-        E = {{0,0,0,5},{0,5,3,5},{0,2.5,2,2.5},{0,0,3,0}},
-        F = {{0,0,0,5},{0,5,3,5},{0,2.5,2,2.5}},
-        G = {{0,0,0,5},{0,5,3,5},{0,0,3,0},{3,0,3,2.5},{1.5,2.5,3,2.5}},
-        H = {{0,0,0,5},{3,0,3,5},{0,2.5,3,2.5}},
-        I = {{0,5,3,5},{0,0,3,0},{1.5,0,1.5,5}},
-        J = {{3,0,3,5},{0,0,3,0},{0,0,0,1.5}},
-        K = {{0,0,0,5},{0,2.5,3,5},{0,2.5,3,0}},
-        L = {{0,0,0,5},{0,0,3,0}},
-        M = {{0,0,0,5},{3,0,3,5},{0,5,1.5,2.5},{1.5,2.5,3,5}},
-        N = {{0,0,0,5},{3,0,3,5},{0,5,3,0}},
-        O = {{0,0,0,5},{3,0,3,5},{0,5,3,5},{0,0,3,0}},
-        P = {{0,0,0,5},{0,5,3,5},{0,2.5,3,2.5},{3,2.5,3,5}},
-        Q = {{0,0,0,5},{3,0,3,5},{0,5,3,5},{0,0,3,0},{1.5,1.5,3,0}},
-        R = {{0,0,0,5},{0,5,3,5},{0,2.5,3,2.5},{3,2.5,3,5},{1,2.5,3,0}},
-        S = {{0,5,3,5},{0,2.5,3,2.5},{0,0,3,0},{0,2.5,0,5},{3,0,3,2.5}},
-        T = {{0,5,3,5},{1.5,0,1.5,5}},
-        U = {{0,0,0,5},{3,0,3,5},{0,0,3,0}},
-        V = {{0,5,1.5,0},{1.5,0,3,5}},
-        W = {{0,5,0.75,0},{0.75,0,1.5,3},{1.5,3,2.25,0},{2.25,0,3,5}},
-        X = {{0,0,3,5},{0,5,3,0}},
-        Y = {{0,5,1.5,2.5},{3,5,1.5,2.5},{1.5,0,1.5,2.5}},
-        Z = {{0,5,3,5},{0,0,3,0},{3,5,0,0}},
+    -- ---------- MUSIC ----------
+    local musP = newPage("Music")
+    nowLbl = label(musP, "Now playing: nothing", false)
+    toggle(musP, "Autoplay", function() return autoplay end, function(v) autoplay = v end)
+    button(musP, "Random song", true).MouseButton1Click:Connect(function()
+        if #playable() == 0 then notify("Kokuware Music", "No audio IDs set yet - fill PLAYLIST in the script.", 5) end
+        playRandom()
+    end)
+    button(musP, "Stop music", false).MouseButton1Click:Connect(stopMusic)
+    local idBox = inputRow(musP, "paste audio ID", "Play", function(text)
+        local id = tonumber((text or ""):match("%d+"))
+        if not id then notify("Kokuware Music", "Type a number ID first.", 3); return end
+        PLAYLIST[#PLAYLIST + 1] = {name = "temp " .. id, id = id, temp = true}
+        playIndex(#PLAYLIST)
+        table.remove(PLAYLIST, #PLAYLIST)
+    end)
+    local trackList
+    local function rebuildTracks()
+        for _, c in ipairs(trackList:GetChildren()) do
+            if c:IsA("GuiObject") then c:Destroy() end
+        end
+        for i, s in ipairs(PLAYLIST) do
+            local b = button(trackList, s.name .. ((s.id and s.id ~= 0) and "" or "  (no ID)"), false, 30)
+            b.TextSize = 12
+            b.MouseButton1Click:Connect(function() playIndex(i) end)
+        end
+    end
+    button(musP, "Save this ID to playlist", false).MouseButton1Click:Connect(function()
+        local id = tonumber((idBox.Text or ""):match("%d+"))
+        if not id then notify("Kokuware Music", "Type a number ID first.", 3); return end
+        PLAYLIST[#PLAYLIST + 1] = {name = "Song " .. id, id = id, saved = true}
+        saveMusic(); rebuildTracks()
+        notify("Kokuware Music", "Saved " .. id .. " to the playlist.", 3)
+    end)
+    trackList = mk("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1}, musP)
+    mk("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder}, trackList)
+    rebuildTracks()
+
+    -- ---------- SPY CHAT ----------
+    local spyP = newPage("Spy Chat")
+    local spyInfoLbl = label(spyP, "0 messages", true, 11)
+    local spyList = mk("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1}, spyP)
+    mk("UIListLayout", {Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder}, spyList)
+    local spyEntries, spySeenHub, spyOrderN = {}, {}, 0
+    local function spyColor(nm)
+        local h = 0
+        for i = 1, #nm do h = (h * 31 + nm:byte(i)) % 360 end
+        return Color3.fromHSV(h / 360, 0.5, 1)
+    end
+    local function spyEsc(s) return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
+    local function spyRecordHub(plr, text)
+        if type(text) ~= "string" or not plr then return end
+        text = text:gsub("^%s+", "")
+        if text == "" then return end
+        local key = plr.UserId .. ":" .. text
+        local now = os.clock()
+        if spySeenHub[key] and now - spySeenHub[key] < 1 then return end
+        spySeenHub[key] = now
+        spyOrderN += 1
+        local who = (plr == LocalPlayer) and "you" or plr.Name
+        local l = mk("TextLabel", {
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+            Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = TXT, TextWrapped = true, RichText = true,
+            TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = spyOrderN,
+            Text = string.format('<font color="#%s">%s</font> <font color="#%s"><b>%s</b></font>: %s',
+                MUTEC:ToHex(), os.date("%H:%M"), spyColor(who):ToHex(), spyEsc(who), spyEsc(text)),
+        }, spyList)
+        table.insert(spyEntries, l)
+        if #spyEntries > 300 then local old = table.remove(spyEntries, 1); old:Destroy() end
+        spyInfoLbl.Text = #spyEntries .. " messages"
+    end
+    for _, p in ipairs(Players:GetPlayers()) do
+        p.Chatted:Connect(function(m) spyRecordHub(p, m) end)
+    end
+    Players.PlayerAdded:Connect(function(p)
+        p.Chatted:Connect(function(m) spyRecordHub(p, m) end)
+    end)
+    pcall(function()
+        TextChatService.MessageReceived:Connect(function(m)
+            local src = m and m.TextSource
+            local p = src and Players:GetPlayerByUserId(src.UserId)
+            if p then spyRecordHub(p, m.Text) end
+        end)
+    end)
+
+    -- ---------- SETUP (account / slot - replaces the old separate panel) ----------
+    local setupP = newPage("Setup")
+    label(setupP, "Account on this device: " .. tostring(getActiveUsername() or "not set"), true, 12)
+    local _savedUser, _savedSlot = loadSavedData()
+    local setupStatus = label(setupP, "Current slot: " .. tostring(_savedSlot or "not set"), false, 13)
+    inputRow(setupP, "slot number 1-99", "Set", function(text)
+        local n = tonumber(text)
+        local u = getActiveUsername()
+        if not (n and n >= 1 and n <= 99) then
+            setupStatus.Text = "Enter a number 1-99"
+        elseif not u then
+            setupStatus.Text = "Set your account first (Change Account below)"
+        else
+            saveData(u, n)
+            setupStatus.Text = "Slot set to " .. n .. " - restarting..."
+            task.defer(main, u, n)
+        end
+    end)
+    button(setupP, "Change Account / Slot", false).MouseButton1Click:Connect(function()
+        showUsernamePrompt(function(username)
+            showSlotPrompt(function(slot)
+                saveData(username, slot)
+                task.defer(main, username, slot)
+            end)
+        end)
+    end)
+    label(setupP, "GitHub saves: paste a token with Contents read+write for your Kokuware.IoI repo. It is stored only on this device. Only the alt that saves (slot 1) needs it; loading needs none.", true, 11)
+    local tokStatus = label(setupP, readToken() and "GitHub token: set" or "GitHub token: not set", false, 12)
+    inputRow(setupP, "paste GitHub token", "Save", function(text, box)
+        local t = tostring(text or ""):gsub("%s+", "")
+        if t == "" then tokStatus.Text = "Paste the token first"; return end
+        if saveToken(t) then
+            box.Text = ""
+            tokStatus.Text = "GitHub token: set"
+            notify("Kokuware", "GitHub token saved on this device.", 3)
+        else
+            tokStatus.Text = "Couldn't write the file (executor needs writefile)"
+        end
+    end)
+    label(setupP, "Prefix: " .. Prefix .. "   |   Owner: " .. (hasOwner and ownerName or "anyone"), true, 11)
+
+    -- ---------- show / hide ----------
+    -- small moon square, top-left of the screen; only shown while the hub is minimized
+    local floatB = mk("TextButton", {Size = UDim2.fromOffset(40, 40), Position = UDim2.new(0, 12, 0, 12), AnchorPoint = Vector2.new(0, 0),
+        BackgroundColor3 = PURPLE, Text = "", AutoButtonColor = false, BorderSizePixel = 0, Visible = false, ZIndex = 20}, gui)
+    round(floatB, 10); stroke(floatB, 1.5, 0.2)
+    crescent(floatB, 24, PURPLE)
+
+    setHubVisible = function(v)
+        if v then
+            floatB.Visible = false
+            hub.Visible = true
+            hubScale.Scale = 0.85
+            tween(hubScale, 0.28, {Scale = 1})
+        else
+            tween(hubScale, 0.18, {Scale = 0.85})
+            task.delay(0.18, function()
+                if hub and hub.Parent and hubScale.Scale < 0.9 then
+                    hub.Visible = false
+                    floatB.Visible = true
+                end
+            end)
+        end
+    end
+    closeB.MouseButton1Click:Connect(function() setHubVisible(false) end)
+    floatB.MouseButton1Click:Connect(function() setHubVisible(not hub.Visible) end)
+    UIS.InputBegan:Connect(function(i, gp)
+        if not gp and i.KeyCode == TOGGLE_KEY then setHubVisible(not hub.Visible) end
+    end)
+
+    switchTab("Home")
+    hub.Visible = true
+    tween(hubScale, 0.35, {Scale = 1})
+
+    -- =====================================================================
+    -- TAMPER WARNING + SELF-DESTRUCT
+    -- =====================================================================
+    notify("Kokuware", "WARNING: modifying or reverse engineering this script will make it self-destruct.", 10)
+    addLogEntry("[Security] Modifying or reverse engineering this script will lead it to self destruct.")
+
+    local destroying = false
+    local function cleanupHub()
+        destroying = true
+        pcall(function() snd:Stop(); snd:Destroy() end)
+        pcall(function() hbConn:Disconnect() end)
+        pcall(function() gui:Destroy() end)
+    end
+    local function selfDestruct()
+        if destroying or _G.KokuwareUnloaded or _G.KokuwareRunId ~= myRun then return end
+        notify("Kokuware", "Tamper detected - script self-destructed.", 8)
+        pcall(function() if K.unload then K.unload() end end)
+        _G.KokuwareUnloaded = true
+        cleanupHub()
+    end
+    gui.AncestryChanged:Connect(function()
+        if not gui:IsDescendantOf(game) then selfDestruct() end
+    end)
+    logGui.AncestryChanged:Connect(function()
+        if not logGui:IsDescendantOf(game) then selfDestruct() end
+    end)
+
+    -- clean up when the main script unloads / is re-run
+    task.spawn(function()
+        while not destroying do
+            task.wait(0.5)
+            if _G.KokuwareUnloaded or _G.KokuwareRunId ~= myRun then cleanupHub() end
+        end
+    end)
+
+    -- =====================================================================
+    -- AUTO ANTI-LAG + MUSIC ON START
+    -- =====================================================================
+    task.spawn(function()
+        local t0 = os.clock()
+        while not _G.KokuwareCmdHook and os.clock() - t0 < 90 and not destroying do task.wait(0.5) end
+        if destroying or not _G.KokuwareCmdHook then return end
+        pcall(K.AntiLag.on, false)
+        refreshToggles()
+        if AUTO_MUSIC and #playable() > 0 then
+            task.wait(2)
+            if not destroying then playRandom() end
+        end
+    end)
+end, function(e)
+    warn("[Kokuware Hub] " .. tostring(e))
+    pcall(notify, "Kokuware Hub error", tostring(e):sub(1, 180), 20)
+    return e
+end)
+-- KOKUWARE PAINT FIX
+-- Paste this at the VERY BOTTOM of your script (after the last "end, function(e) ... end)").
+-- After Advanced AutoBuild finishes placing blocks, it now flies to every block that is still the wrong
+-- colour/material and paints it (retrying, up to 3 rounds), so builds no longer stay plain gray.
+pcall(function()
+    local E, AB = K.Build, K.AdvBuild
+    if not (E and AB) or AB._paintFixed then return end
+    AB._paintFixed = true
+
+    local Players    = game:GetService("Players")
+    local RunService = game:GetService("RunService")
+    local LP = Players.LocalPlayer
+
+    local PAINT_NAMES = {
+        [Enum.Material.SmoothPlastic]="smooth", [Enum.Material.Plastic]="plastic",
+        [Enum.Material.CeramicTiles]="tiles",   [Enum.Material.Brick]="bricks",
+        [Enum.Material.WoodPlanks]="planks",    [Enum.Material.Ice]="ice",
+        [Enum.Material.Grass]="grass",          [Enum.Material.Sand]="sand",
+        [Enum.Material.Snow]="snow",            [Enum.Material.Glass]="glass",
+        [Enum.Material.Wood]="wood",            [Enum.Material.Slate]="stone",
+        [Enum.Material.Pebble]="pebble",        [Enum.Material.Marble]="marble",
+        [Enum.Material.Granite]="granite",      [Enum.Material.DiamondPlate]="steel",
+        [Enum.Material.Metal]="metal",          [Enum.Material.Asphalt]="asphalt",
+        [Enum.Material.Concrete]="concrete",    [Enum.Material.Pavement]="pavement",
+        [Enum.Material.Neon]="neon",
     }
 
-    local function myBricks()
-        local bf = workspace:FindFirstChild("Bricks")
-        return bf and bf:FindFirstChild(LocalPlayer.Name)
+    local function key(p)
+        return math.floor(p.X * 2 + 0.5) .. "," .. math.floor(p.Y * 2 + 0.5) .. "," .. math.floor(p.Z * 2 + 0.5)
     end
-    local function brickCount()
-        local pf, c = myBricks(), 0
-        if not pf then return 0 end
-        for _, b in ipairs(pf:GetChildren()) do if b:IsA("BasePart") and b.Name == "Brick" then c += 1 end end
-        return c
+    local function close(a, b)
+        return math.abs(a.R - b.R) < 0.008 and math.abs(a.G - b.G) < 0.008 and math.abs(a.B - b.B) < 0.008
     end
-    local function newestBrick()
-        local pf, n = myBricks(), nil
-        if not pf then return nil end
-        for _, b in ipairs(pf:GetChildren()) do if b:IsA("BasePart") and b.Name == "Brick" then n = b end end
-        return n
+    local function getHRP()
+        local c = LP.Character
+        return c and c:FindFirstChild("HumanoidRootPart")
     end
 
-    -- keep the character parked next to what we are building (noclip + position lock), restored afterwards
-    local lockConn, noclipConn, lockTarget, savedCF
-    local function startLock()
-        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        savedCF = hrp and hrp.CFrame
-        noclipConn = RunService.Stepped:Connect(function()
-            local ch = LocalPlayer.Character
-            if not ch then return end
-            for _, p in ipairs(ch:GetChildren()) do if p:IsA("BasePart") then p.CanCollide = false end end
-        end)
+    local lockConn, noclipConn
+    local function lock(pos)
+        if lockConn then lockConn:Disconnect() end
         lockConn = RunService.Heartbeat:Connect(function()
-            local h = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            if h and lockTarget then
-                h.CFrame = CFrame.new(lockTarget)
+            local h = getHRP()
+            if h then
+                h.CFrame = CFrame.new(pos)
                 h.AssemblyLinearVelocity = Vector3.zero
                 h.AssemblyAngularVelocity = Vector3.zero
             end
         end)
     end
-    local function stopLock()
+    local function unlock()
         if lockConn then lockConn:Disconnect(); lockConn = nil end
+    end
+    local function noclipOn()
+        if noclipConn then noclipConn:Disconnect() end
+        noclipConn = RunService.Stepped:Connect(function()
+            local c = LP.Character
+            if not c then return end
+            for _, p in ipairs(c:GetChildren()) do
+                if p:IsA("BasePart") then p.CanCollide = false end
+            end
+        end)
+    end
+    local function noclipOff()
         if noclipConn then noclipConn:Disconnect(); noclipConn = nil end
-        lockTarget = nil
-        local h = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        if h and savedCF then h.CFrame = savedCF end
-        savedCF = nil
     end
 
-    local function equipKit()
-        local ch = LocalPlayer.Character
-        if not ch then return end
-        for _, n in ipairs({"Build", "Paint", "Shape"}) do
-            local _, item = toolEvent(n)
-            if item and item.Parent ~= ch then item.Parent = ch end
+    local function paintOne(brick, color, material)
+        local pt = E.findToolByName("Paint")
+        if not pt then return false end
+        local mname = PAINT_NAMES[material] or "smooth"
+        for i = 1, 8 do
+            if not brick.Parent then return false end
+            if close(brick.Color, color) and brick.Material == material then return true end
+            local hrp = getHRP()
+            -- alternate between "from my position" and "on the brick's surface" so one of them is accepted
+            local hit = (i % 2 == 1 and hrp) and hrp.Position or (brick.Position + Vector3.new(0, brick.Size.Y / 2, 0))
+            pcall(function() pt.event:FireServer(brick, Enum.NormalId.Left, hit, (i % 2 == 1) and "both \u{1F91D}" or "both", color, mname, "") end)
+            task.wait(0.1 + i * 0.03)
         end
+        return close(brick.Color, color) and brick.Material == material
     end
 
-    local function paintBrick(brick, color)
-        local ev = toolEvent("Paint")
-        if not ev then return end
-        for try = 1, 3 do
-            if not brick.Parent then return end
-            local c = brick.Color
-            if math.abs(c.R - color.R) < 0.008 and math.abs(c.G - color.G) < 0.008 and math.abs(c.B - color.B) < 0.008
-                and brick.Material == Enum.Material.SmoothPlastic then return end
-            pcall(function() ev:FireServer(brick, Enum.NormalId.Left, gethrppos(), (try % 2 == 1) and "both \u{1F91D}" or "both", color, "smooth", "") end)
-            task.wait(0.06)
-        end
-    end
+    function AB.paintPass(blocks)
+        if not blocks then return end
+        local pt = E.findToolByName("Paint")
+        if not pt then AB.setDetail("Paint tool missing - can't paint"); return end
+        local char = LP.Character
+        if char and pt.tool.Parent ~= char then pcall(function() pt.tool.Parent = char end) end
 
-    local function resizeBrick(brick, size)
-        local ev = toolEvent("Shape")
-        if not ev then return false end
-        local faces = {Enum.NormalId.Right, Enum.NormalId.Top, Enum.NormalId.Back}
-        local want = {size.X, size.Y, size.Z}
-        local function rem()
-            if not brick.Parent then return nil end
-            local s = brick.Size
-            return {want[1] - math.floor(s.X + 0.5), want[2] - math.floor(s.Y + 0.5), want[3] - math.floor(s.Z + 0.5)}
-        end
-        local function done(r) return r and r[1] <= 0 and r[2] <= 0 and r[3] <= 0 end
-        local r = rem()
-        if not r then return false end
-        local pos = gethrppos()
-        local total = math.max(r[1], 0) + math.max(r[2], 0) + math.max(r[3], 0)
-        if total > 1 then
-            local fired = 0
-            for round = 1, math.max(r[1], r[2], r[3]) do
-                for a = 1, 3 do
-                    if round <= r[a] then
-                        pcall(function() ev:FireServer(brick, faces[a], pos, "increase") end)
-                        fired += 1
-                        if fired % 9 == 0 then RunService.Heartbeat:Wait() end
-                    end
-                end
-                if wordStop then return false end
-            end
-            local t0 = os.clock()
-            while os.clock() - t0 < 0.25 + total * 0.05 and not done(rem()) do task.wait() end
-        end
-        local stuck = 0
-        for _ = 1, 200 do
-            if wordStop then return false end
-            r = rem()
-            if not r then return false end
-            if done(r) then return true end
-            local progressed = false
-            for a = 1, 3 do
-                if r[a] > 0 then
-                    local old = brick.Size
-                    pcall(function() ev:FireServer(brick, faces[a], pos, "increase") end)
-                    local t0 = os.clock()
-                    while os.clock() - t0 < 0.25 do
-                        task.wait()
-                        if brick.Size ~= old then progressed = true break end
+        local want = {}
+        for _, b in ipairs(blocks) do want[key(b.centerPos)] = b end
+        local bf = workspace:FindFirstChild("Bricks")
+        local pf = bf and bf:FindFirstChild(LP.Name)
+        if not pf then return end
+
+        noclipOn()
+        local left = 0
+        for round = 1, 3 do
+            left = 0
+            local fixed = 0
+            for _, brick in ipairs(pf:GetChildren()) do
+                if AB.stopFlag then break end
+                if brick:IsA("BasePart") and brick.Name == "Brick" then
+                    local b = want[key(brick.Position)]
+                    if b and not (close(brick.Color, b.color) and brick.Material == b.material) then
+                        lock(brick.Position + Vector3.new(0, 8, 0))
+                        task.wait(0.05)
+                        if paintOne(brick, b.color, b.material) then fixed += 1 else left += 1 end
+                        AB.setStatus(string.format("Painting (round %d): %d fixed, %d stubborn", round, fixed, left))
                     end
                 end
             end
-            if progressed then stuck = 0 else stuck += 1 end
-            if stuck >= 3 then break end
+            unlock()
+            if AB.stopFlag or left == 0 then break end
         end
-        return done(rem())
+        unlock(); noclipOff()
+        AB.setDetail(left == 0 and "Paint pass done: everything has the right colour" or (left .. " block(s) wouldn't take paint"))
     end
 
-    -- place one resized brick whose minimum corner is `minC` (integer studs); returns the brick or nil
-    local function placeBrick(minC, size, color)
-        local ev = toolEvent("Build")
-        if not ev then return nil end
-        local placePos = minC + Vector3.new(0.5, 0.5, 0.5)
-        lockTarget = placePos + Vector3.new(0, 12, 0)
-        task.wait(0.05)
-        local initial = brickCount()
-        local function fire() pcall(function() ev:FireServer(workspace.Terrain, Enum.NormalId.Top, placePos, "detailed") end) end
-        fire()
-        local attempts = 0
-        while brickCount() == initial and attempts < 20 and not wordStop do
-            task.wait(0.1); attempts += 1
-            fire()
-        end
-        if brickCount() == initial then return nil end
-        local brick = newestBrick()
-        if not brick then return nil end
-        task.wait(0.03)
-        paintBrick(brick, color)
-        if size ~= Vector3.new(1, 1, 1) then resizeBrick(brick, size) end
-        return brick
-    end
-
-    -- ---- multi-bot roster ----
-    local botOverride = nil   -- {[lowername]=true} when set by !robots
-    local function getRoster()
-        local list = {}
-        for _, pl in ipairs(Players:GetPlayers()) do
-            local n, d = pl.Name:lower(), pl.DisplayName:lower()
-            local isBot = false
-            if botOverride then
-                isBot = (botOverride[n] or botOverride[d]) and true or false
-            elseif BOT_MATCH ~= "" then
-                isBot = (n:find(BOT_MATCH, 1, true) or d:find(BOT_MATCH, 1, true)) and true or false
-            end
-            if pl == LocalPlayer then isBot = true end
-            if isBot then list[#list + 1] = pl end
-        end
-        table.sort(list, function(a, b) return a.UserId < b.UserId end) -- same order on every bot
-        return list
-    end
-
-    local function buildWord(rawWord, senderPlr)
-        if busy then say("rotool is already building (say !rostop)") return end
-        local word = tostring(rawWord or ""):upper():gsub("[^A-Z ]", "")
-        if word:gsub(" ", "") == "" then say("!rotool needs a word (letters A-Z only)") return end
-        if #word > 24 then word = word:sub(1, 24) end
-
-        local missing = {}
-        for _, n in ipairs({"Build", "Paint", "Shape"}) do
-            if not toolEvent(n) then missing[#missing + 1] = n end
-        end
-        if #missing > 0 then say("rotool: missing " .. table.concat(missing, ", ") .. " tool(s)") return end
-
-        local char = LocalPlayer.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not hrp then say("rotool: no character") return end
-
-        -- who is helping? every bot builds its own share of the same word
-        local roster = getRoster()
-        local count, myIndex = #roster, 1
-        for i, pl in ipairs(roster) do if pl == LocalPlayer then myIndex = i end end
-        local lead = (myIndex == 1)
-
-        -- always build relative to the COMMANDER (owner): same spot and height for every bot
-        local refHrp = hrp
-        if senderPlr and senderPlr ~= LocalPlayer and senderPlr.Character then
-            refHrp = senderPlr.Character:FindFirstChild("HumanoidRootPart") or hrp
-        end
-
-        local T = math.clamp(math.floor(tonumber(roSize) or 2), 1, 4) -- unit size = stroke thickness in studs
-        local color = roColor
-        local unit = T
-
-        -- face the nearest world axis so the word reads correctly from where the owner stands
-        local look = refHrp.CFrame.LookVector
-        local fwd
-        if math.abs(look.X) > math.abs(look.Z) then fwd = Vector3.new(look.X > 0 and 1 or -1, 0, 0)
-        else fwd = Vector3.new(0, 0, look.Z > 0 and 1 or -1) end
-        local right = fwd:Cross(Vector3.yAxis)
-        local rightIsX = math.abs(right.X) > 0.5
-        local function mk(ru, vv, dd) -- (width along reading direction, height, depth) -> world-axis Vector3
-            if rightIsX then return Vector3.new(ru, vv, dd) end
-            return Vector3.new(dd, vv, ru)
-        end
-
-        local n = #word
-        local ADVANCE = 4 + roGap -- letter cell width in units (4 wide + gap)
-        local centerU = (ADVANCE * (n - 1) + 3) / 2
-        -- word is vertically centred on the owner (level with them)
-        local base = Vector3.new(math.floor(refHrp.Position.X), math.floor(refHrp.Position.Y - 3 * T), math.floor(refHrp.Position.Z)) + fwd * (20 + T)
-        local rsgn = ((rightIsX and right.X or right.Z) > 0) and 1 or -1       -- does the reading direction go + or - along its axis
-        local baseR = rightIsX and base.X or base.Z                              -- coordinate along the reading axis
-        local baseD = rightIsX and base.Z or base.X                              -- coordinate along the depth axis
-        local fwdS = ((rightIsX and fwd.Z or fwd.X) > 0) and 1 or -1
-        local depthMin = fwdS > 0 and baseD or (baseD - T)
-        local shiftV = -math.floor(-T / 2 + 0.5)
-        local function rnd(x) return math.floor(x + 0.5) end
-        local function flatSize(w, h) return mk(w, h, T) end
-        local function worldPoint(ru, y) -- point on the wall's centre plane
-            if rightIsX then return Vector3.new(baseR + rsgn * ru, y, depthMin + T / 2) end
-            return Vector3.new(depthMin + T / 2, y, baseR + rsgn * ru)
-        end
-
-        -- straight strokes -> NON-overlapping rectangles (the server rejects bricks that overlap existing ones)
-        local rects = {}
-        local function addRect(ra, rb, va, vb)
-            local pieces = {{ra, rb, va, vb}}
-            for _, p in ipairs(rects) do
-                local nxt = {}
-                for _, r in ipairs(pieces) do
-                    if r[2] <= p[1] or r[1] >= p[2] or r[4] <= p[3] or r[3] >= p[4] then
-                        nxt[#nxt + 1] = r
-                    else
-                        local ma, mb = math.max(r[1], p[1]), math.min(r[2], p[2])
-                        if r[1] < p[1] then nxt[#nxt + 1] = {r[1], p[1], r[3], r[4]} end
-                        if r[2] > p[2] then nxt[#nxt + 1] = {p[2], r[2], r[3], r[4]} end
-                        if r[3] < p[3] then nxt[#nxt + 1] = {ma, mb, r[3], p[3]} end
-                        if r[4] > p[4] then nxt[#nxt + 1] = {ma, mb, p[4], r[4]} end
-                    end
-                end
-                pieces = nxt
-            end
-            for _, r in ipairs(pieces) do rects[#rects + 1] = r end
-        end
-
-        local slanted = {}
-        for i = 1, n do
-            local strokes = FONT[word:sub(i, i)]
-            if strokes then
-                local off = (i - 1) * ADVANCE
-                for _, s in ipairs(strokes) do
-                    local u1, v1, u2, v2 = s[1] + off, s[2], s[3] + off, s[4]
-                    local ruA, ruB = (u1 - centerU) * unit, (u2 - centerU) * unit
-                    local du, dv = u2 - u1, v2 - v1
-                    if math.abs(dv) < 1e-6 then
-                        local vlo = rnd(v1 * unit - T / 2)
-                        addRect(rnd(math.min(ruA, ruB) - T / 2), rnd(math.max(ruA, ruB) + T / 2), vlo, vlo + T)
-                    elseif math.abs(du) < 1e-6 then
-                        local ra = rnd(ruA - T / 2)
-                        addRect(ra, ra + T, rnd(math.min(v1, v2) * unit - T / 2), rnd(math.max(v1, v2) * unit + T / 2))
-                    else
-                        local len = math.clamp(math.floor(math.sqrt(du * du + dv * dv) * unit + T + 0.5), 1, 64)
-                        local size = flatSize(len, T)
-                        local c = worldPoint((ruA + ruB) / 2, base.Y + (v1 + v2) / 2 * unit + T / 2)
-                        local corner = Vector3.new(rnd(c.X - size.X / 2), rnd(c.Y - size.Y / 2), rnd(c.Z - size.Z / 2))
-                        local finalC = corner + size / 2
-                        slanted[#slanted + 1] = {
-                            corner = corner, size = size, c = finalC,
-                            -- place the flat bar in empty space in front of the wall, then rotate it into position
-                            stage = corner - fwd * (T + 6),
-                            target = CFrame.new(finalC) * CFrame.fromAxisAngle(-fwd, math.atan2(dv, du)),
-                        }
-                    end
-                end
-            end
-        end
-
-        local straight = {}
-        for _, r in ipairs(rects) do
-            local w, h = r[2] - r[1], r[4] - r[3]
-            local lo = math.min(baseR + rsgn * r[1], baseR + rsgn * r[2])
-            local y = base.Y + r[3] + shiftV
-            local size = flatSize(w, h)
-            local corner = rightIsX and Vector3.new(lo, y, depthMin) or Vector3.new(depthMin, y, lo)
-            straight[#straight + 1] = {corner = corner, size = size, c = corner + size / 2}
-        end
-
-        local allJobs = #straight + #slanted
-        if allJobs == 0 then
-            if lead then say("rotool: nothing to build for '" .. word .. "'") end
-            return
-        end
-
-        -- several bots: job i goes to bot ((i-1) % count)+1 (identical lists on every bot, so no overlap)
-        if count > 1 then
-            local ms, mz = {}, {}
-            for i, j in ipairs(straight) do if ((i - 1) % count) + 1 == myIndex then ms[#ms + 1] = j end end
-            for i, j in ipairs(slanted)  do if ((i - 1) % count) + 1 == myIndex then mz[#mz + 1] = j end end
-            straight, slanted = ms, mz
-            if #straight + #slanted == 0 then
-                if lead then say("rotool: " .. word .. " is small - nothing for the others to do") end
-                return
-            end
-        end
-
-        local doSlanted = #slanted > 0 and #allDaggers() > 0
-        if #slanted > 0 and not doSlanted then
-            say("rotool: no daggers on this bot, skipping slanted strokes (say !rotool to get daggers)")
-        end
-
-        local function brickNear(c, r)
-            local pf = myBricks()
-            if not pf then return false end
-            for _, b in ipairs(pf:GetChildren()) do
-                if b:IsA("BasePart") and (b.Position - c).Magnitude <= r then return true end
-            end
-            return false
-        end
-
-        busy, wordStop = true, false
-        local total = #straight + (doSlanted and #slanted or 0)
-        local slantedDone = 0
-        log("building '" .. word .. "' (" .. total .. " bricks, bot " .. myIndex .. "/" .. count .. ")")
-        if lead then
-            say("rotool: " .. count .. " bot(s) building " .. word .. " (" .. allJobs .. " bricks)")
-        end
-
-        local ok, err = pcall(function()
-            startLock()
-            equipKit()
-
-            for idx, job in ipairs(straight) do
-                if wordStop then return end
-                equipKit()
-                local b = brickNear(job.c, 1.6)
-                for _ = 1, 3 do
-                    if b then break end
-                    b = placeBrick(job.corner, job.size, color)
-                    if b or wordStop then break end
-                    task.wait(0.4)
-                end
-                setStatus("Building " .. idx .. "/" .. #straight)
-            end
-
-            -- verify: anything still missing gets placed again
-            for pass = 1, 2 do
-                local redo = false
-                for _, job in ipairs(straight) do
-                    if wordStop then return end
-                    if not brickNear(job.c, 1.6) then
-                        redo = true
-                        equipKit()
-                        setStatus("Repair pass " .. pass .. "...")
-                        placeBrick(job.corner, job.size, color)
-                    end
-                end
-                if not redo then break end
-            end
-
-            if doSlanted then
-                for idx, job in ipairs(slanted) do
-                    if wordStop then return end
-                    equipKit()
-                    local brick
-                    if brickNear(job.c, 1.6) then
-                        slantedDone += 1 -- already built by an earlier run
-                    else
-                        for _ = 1, 3 do
-                            brick = placeBrick(job.stage, job.size, color)
-                            if brick or wordStop then break end
-                            task.wait(0.4)
-                        end
-                    end
-                    if brick then
-                        local okRot = false
-                        for _ = 1, 3 do
-                            if wordStop then return end
-                            local t0 = os.clock()
-                            local GEAR, ready = pickDagger()
-                            while GEAR and not ready and os.clock() - t0 < 90 and not wordStop do
-                                setStatus("Waiting for a Dagger cooldown...")
-                                task.wait(0.5)
-                                GEAR, ready = pickDagger()
-                            end
-                            if wordStop then return end
-                            if not GEAR then break end
-                            lockTarget = brick.Position + Vector3.new(0, 12, 0)
-                            equipKit()
-                            setStatus("Rotating slanted brick " .. idx .. "/" .. #slanted)
-                            okRot = runRotation(brick, job.target, GEAR)
-                            if okRot then break end
-                            task.wait(1)
-                        end
-                        if okRot then slantedDone += 1 end
-                    end
-                end
-            end
-        end)
-        stopLock()
-        busy = false
-        local doneCount = slantedDone
-        for _, job in ipairs(straight) do if brickNear(job.c, 1.6) then doneCount += 1 end end
-        local failed = total - doneCount
-        if not ok then
-            say("rotool: error - " .. tostring(err):sub(1, 80))
-            log("error: " .. tostring(err))
-        elseif wordStop then
-            log("stopped at " .. doneCount .. "/" .. total)
-            if lead then say("rotool: stopped") end
-        else
-            log(word .. " done: " .. doneCount .. "/" .. total .. (failed > 0 and (", " .. failed .. " failed") or ""))
-            if lead then
-                say("rotool: " .. word .. " done" .. (failed > 0 and (" (" .. failed .. " failed on my share - run it again to fill gaps)") or "!"))
-            elseif failed > 0 then
-                say("rotool: " .. failed .. " brick(s) failed on this bot - run it again to fill gaps")
-            end
-        end
-    end
-
-    -- ======================= GET DAGGERS =======================
-    local function findStone() return hastool("The Arkenstone") end
-    local function onChosenTeam()
-        local t = LocalPlayer.Team
-        return t ~= nil and t.Name == "Chosen"
-    end
-
-    local function getDaggers()
-        if gettingGear then say("rotool: already getting daggers") return end
-        if not (onChosenTeam() or findStone()) then
-            say("rotool: need The Arkenstone or Chosen team to get daggers")
-            return
-        end
-        gettingGear = true
-        local before = #allDaggers()
-        log("getting " .. DAGGER_COUNT .. " daggers (have " .. before .. ")")
-        task.spawn(function()
-            pcall(function()
-                -- several daggers = several cooldowns, so rotations rarely have to wait
-                for i = 1, DAGGER_COUNT do
-                    if isStale() or wordStop then break end
-                    if not onChosenTeam() then equiptool("The Arkenstone", true) end
-                    say(";gear 71037101")
-                    if i < DAGGER_COUNT then task.wait(1.3) end
-                end
-                task.wait(1.5)
-                local count = #allDaggers()
-                if count > before then
-                    say("rotool: got daggers (" .. count .. " in inventory)")
-                else
-                    say("rotool: no daggers received - bot may not be able to run ;gear")
-                end
-                log("dagger count: " .. count)
+    -- run the paint pass after every advanced build; AB.running stays true so the alt loop doesn't start
+    -- another build on top of it
+    local origRun = AB.run
+    AB.run = function(blocks)
+        local ok = origRun(blocks)
+        if ok then
+            task.spawn(function()
+                while AB.running do task.wait(0.1) end
+                if AB.stopFlag then return end
+                AB.running = true
+                pcall(AB.paintPass, blocks)
+                AB.running = false
+                if not AB.stopFlag then AB.setStatus("Built and painted") end
             end)
-            gettingGear = false
-        end)
-    end
-
-    local function rtStatus()
-        local have = {}
-        for _, n in ipairs({"Build", "Paint", "Shape"}) do
-            have[#have + 1] = n .. (toolEvent(n) and "=ok" or "=MISSING")
         end
-        say("rotool status: " .. table.concat(have, " ")
-            .. " | daggers=" .. #allDaggers()
-            .. " | chosen=" .. tostring(onChosenTeam())
-            .. " | stone=" .. tostring(findStone() ~= nil))
+        return ok
     end
-
-    -- ======================= CHAT COMMANDS =======================
-    local seen = {}
-    local function handleRoTool(plr, text)
-        if isStale() then return end
-        if type(text) ~= "string" or not plr then return end
-        if not isAllowed(plr) then return end
-
-        -- Chatted AND MessageReceived both fire for the same message; ignore the duplicate
-        local key = plr.UserId .. ":" .. text
-        local now = os.clock()
-        if seen[key] and now - seen[key] < 1.5 then return end
-        seen[key] = now
-
-        local clean = text:match("^%s*(.-)%s*$"):lower()
-        local body
-        for _, p in ipairs({"!", ".", "/", ";"}) do
-            if clean:sub(1, #p) == p then body = clean:sub(#p + 1); break end
-        end
-        if not body then return end
-
-        local cmd, args = body:match("^(%S+)%s*(.-)%s*$")
-        if not cmd then return end
-
-        if cmd == "rotool" then
-            if args == "" then
-                task.spawn(getDaggers)
-            else
-                if busy or kitWaiting then
-                    say("rotool is already running (say !rostop)")
-                    return
-                end
-                task.spawn(function()
-                    -- get the kit first; start the moment Build/Paint/Shape are there
-                    local function kitReady()
-                        return toolEvent("Build") and toolEvent("Paint") and toolEvent("Shape")
-                    end
-                    kitWaiting = true
-                    wordStop = false
-                    if not kitReady() then
-                        say(";Bkit me")
-                        log("waiting for kit (max " .. KIT_WAIT .. "s)")
-                        local t0 = os.clock()
-                        while os.clock() - t0 < KIT_WAIT do
-                            if wordStop or isStale() or kitReady() then break end
-                            task.wait(0.1)
-                        end
-                    end
-                    kitWaiting = false
-                    if wordStop or isStale() then
-                        say("rotool: stopped")
-                        return
-                    end
-                    local ok, e = pcall(buildWord, args, plr)
-                    if not ok then
-                        say("rotool: error - " .. tostring(e):sub(1, 80))
-                        log("error: " .. tostring(e))
-                    end
-                end)
-            end
-        elseif cmd == "rogear" then
-            task.spawn(getDaggers)
-        elseif cmd == "rostop" then
-            wordStop = true
-            log("stop requested")
-        elseif cmd == "rostatus" then
-            task.spawn(rtStatus)
-        elseif cmd == "robots" then
-            if args == "auto" then
-                botOverride = nil
-            elseif args ~= "" then
-                botOverride = {}
-                for nm in args:gmatch("%S+") do botOverride[nm:lower()] = true end
-            end
-            local names = {}
-            for _, pl in ipairs(getRoster()) do names[#names + 1] = pl.Name end
-            if names[1] == LocalPlayer.Name then -- only the first bot reports
-                say("rotool bots (" .. #names .. "): " .. table.concat(names, ", "))
-            end
-        elseif cmd == "rocolor" then
-            local hex = args:upper():gsub("[^%x]", "")
-            if #hex == 6 then
-                roColor = Color3.fromRGB(tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16))
-                say("rotool color set to #" .. hex)
-            else
-                say("Usage: !rocolor RRGGBB  (e.g. !rocolor FF0000)")
-            end
-        elseif cmd == "rogap" then
-            local num = tonumber(args)
-            if num and num >= 1 and num <= 4 then roGap = math.floor(num); say("rotool letter gap: " .. roGap)
-            else say("Usage: !rogap 1-4  (default 2)") end
-        elseif cmd == "rosize" then
-            local num = tonumber(args)
-            if num and num >= 1 and num <= 4 then roSize = math.floor(num); say("rotool stroke size: " .. roSize)
-            else say("Usage: !rosize 1-4") end
-        end
-    end
-
-    local function safeHandle(p, msg)
-        local ok, e = pcall(handleRoTool, p, msg)
-        if not ok then warn("[RoTool] handler error: " .. tostring(e)) end
-    end
-
-    local function hookRo(p)
-        p.Chatted:Connect(function(msg) safeHandle(p, msg) end)
-    end
-    for _, p in ipairs(Players:GetPlayers()) do hookRo(p) end
-    Players.PlayerAdded:Connect(hookRo)
-    pcall(function()
-        TextChatService.MessageReceived:Connect(function(m)
-            local src = m and m.TextSource
-            local plr = src and Players:GetPlayerByUserId(src.UserId)
-            if plr then safeHandle(plr, m.Text) end
-        end)
-    end)
-
-    log("loaded - say !rostatus to test")
-
-end, function(e)
-    warn("[Kokuware RoTool] " .. tostring(e))
-    if type(notify) == "function" then pcall(notify, "Kokuware RoTool error: " .. tostring(e):sub(1, 80), 7) end
 end)
