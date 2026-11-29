@@ -785,6 +785,9 @@ do
 
     -- Soft-strip: saves properties and disables/hides things (reversible)
     local function strip(d)
+        -- never touch bricks: it costs CPU on every placed brick, and in MAX mode it changed their
+        -- material/transparency, which made the AutoBuild paint check fail and re-fix every block
+        if d.Name == "Brick" and d:IsA("BasePart") then return end
         if AL.max then
             if destroyStrip(d) then return end
         end
@@ -1723,9 +1726,26 @@ do
 
         -- raise fps cap while building (heartbeat speed = fps)
         local MS = K.MemSave
+        local AL = K.AntiLag
         local oldFps = MS and MS.fps
+        local oldCap
+        pcall(function() if getfpscap then oldCap = getfpscap() end end)
         pcall(function() if setfpscap then setfpscap(240) end end)
         if MS and MS.active then MS.fps = 240 end
+        -- keep the cap high for the whole build (Anti-Lag / chat commands can lower it mid-build)
+        local fpsKeep = true
+        task.spawn(function()
+            while fpsKeep and E.busy do
+                pcall(function() if setfpscap then setfpscap(240) end end)
+                task.wait(1)
+            end
+        end)
+        -- optional: switch 3D rendering off while building (big speed-up on iPad). Set K.Build.RENDER_OFF = true to use it.
+        local renderWasOn = AL and AL.render3d ~= false
+        local renderSwitched = false
+        if E.RENDER_OFF and renderWasOn then
+            renderSwitched = pcall(function() RunService:Set3dRenderingEnabled(false) end)
+        end
 
         startToolForcing(); enableNoclip()
 
@@ -2003,11 +2023,17 @@ do
         E._arrive = nil
         unlockPosition(); stopToolForcing(); disableNoclip()
 
-        -- restore fps cap
+        -- restore fps cap / rendering
+        fpsKeep = false
         if MS and oldFps then
             MS.fps = oldFps
             if MS.active then pcall(function() if setfpscap then setfpscap(oldFps) end end) end
+        elseif not MS then
+            pcall(function()
+                if setfpscap then setfpscap(oldCap or ((AL and AL.render3d == false) and 15 or 60)) end
+            end)
         end
+        if renderSwitched then pcall(function() RunService:Set3dRenderingEnabled(true) end) end
 
         E.busy = false
         if not ok then
